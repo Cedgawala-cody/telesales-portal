@@ -1,0 +1,134 @@
+// DEMO backend: mimics the Apps Script API using this browser's localStorage,
+// so the site can be previewed before the Google Sheet is connected.
+const KEY = 'tsp_demo_db';
+const today = () => new Date().toISOString().slice(0, 10);
+const now = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
+const id = () => Math.random().toString(36).slice(2, 10).toUpperCase();
+
+const TABLES = {
+  Agents: { label: 'Agents', adminOnly: true, columns: [
+    ['ID', 'id'], ['Name', 'text', 1], ['Username', 'text', 1], ['Role', 'select', 1, ['agent', 'admin']],
+    ['Status', 'select', 1, ['Active', 'Inactive']], ['Team', 'text'], ['Contact', 'text'],
+    ['PinHash', 'secret', 0, null, 'PIN'], ['Updated At', 'updated']] },
+  News: { label: 'News', adminWrite: true, columns: [
+    ['ID', 'id'], ['Date', 'date'], ['Title', 'text', 1], ['Body', 'textarea', 1],
+    ['Image URL', 'text'], ['Author', 'text'], ['Updated At', 'updated']] },
+  Leads: { label: 'Leads', ownerField: 'Agent', columns: [
+    ['ID', 'id'], ['Date Added', 'date'], ['Customer', 'text', 1], ['Phone', 'text'], ['Address', 'text'],
+    ['Product', 'text'], ['Agent', 'agent', 1],
+    ['Status', 'select', 1, ['New', 'Contacted', 'Callback', 'Interested', 'Not Interested', 'Sold']],
+    ['Follow-up Date', 'date'], ['Notes', 'textarea'], ['Updated At', 'updated']] },
+};
+const cols = (t) => TABLES[t].columns.map(([key, type, required, options, label]) =>
+  ({ key, type, required: !!required, options: options || null, label: label || key }));
+
+function seed() {
+  const sts = ['New', 'Contacted', 'Callback', 'Interested', 'Sold', 'Not Interested'];
+  return {
+    Agents: [
+      { ID: 'A1', Name: 'Administrator', Username: 'admin', Role: 'admin', Status: 'Active', PinHash: '1234' },
+      { ID: 'A2', Name: 'Demo Agent', Username: 'agent', Role: 'agent', Status: 'Active', Team: 'Filters', PinHash: '1111' },
+      { ID: 'A3', Name: 'Second Agent', Username: 'agent2', Role: 'agent', Status: 'Active', Team: 'Filters', PinHash: '2222' },
+    ],
+    News: [
+      { ID: 'N1', Date: today(), Title: 'December promo is live', Author: 'Administrator',
+        Body: 'Offer the holiday filter bundle to every callback this week. Free installation within Metro Manila until Dec 31. Log every call result in your Leads page so the team dashboard stays accurate.' },
+      { ID: 'N2', Date: '2026-12-01', Title: 'Welcome to the Telesales Portal', Author: 'Administrator',
+        Body: 'Log in with your username and PIN to see your assigned leads.' },
+    ],
+    Leads: Array.from({ length: 14 }, (_, i) => ({
+      ID: 'L' + i, 'Date Added': '2026-12-0' + ((i % 8) + 1), Customer: 'Sample Customer ' + (i + 1),
+      Phone: '0917' + String(1000000 + i * 7919).slice(0, 7), Address: 'Quezon City', Product: i % 2 ? 'Filter set' : 'Water purifier',
+      Agent: i % 3 ? 'Demo Agent' : 'Second Agent', Status: sts[i % sts.length], 'Follow-up Date': '', Notes: '',
+    })),
+  };
+}
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } };
+const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
+const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };
+
+export async function demoCall({ action, payload: p, token }) {
+  await new Promise((r) => setTimeout(r, 150));
+  try { return { ok: true, data: run(action, p, token) }; } catch (e) { return { ok: false, error: e.message }; }
+}
+
+function run(action, p, token) {
+  const db = load();
+  if (action === 'publicNews') return db.News.map((r) => strip('News', r)).sort((a, b) => b.Date.localeCompare(a.Date));
+  if (action === 'login') {
+    const a = db.Agents.find((x) => x.Username.toLowerCase() === String(p.username).toLowerCase().trim());
+    if (!a || a.Status !== 'Active' || a.PinHash !== String(p.pin)) throw new Error('Wrong username or PIN');
+    const user = { id: a.ID, name: a.Name, username: a.Username, role: a.Role };
+    return { token: 'demo:' + a.ID, user };
+  }
+  const a = token && db.Agents.find((x) => 'demo:' + x.ID === token);
+  if (!a) throw new Error('SESSION_EXPIRED');
+  const user = { id: a.ID, name: a.Name, username: a.Username, role: a.Role };
+  const admin = user.role === 'admin';
+  const tbl = (n, w) => {
+    const t = TABLES[n];
+    if (!t) throw new Error('Unknown table');
+    if ((t.adminOnly || (w && t.adminWrite)) && !admin) throw new Error('Admins only');
+    return t;
+  };
+  switch (action) {
+    case 'logout': return true;
+    case 'schema':
+      return {
+        user, agents: admin ? db.Agents.filter((x) => x.Status === 'Active').map((x) => x.Name) : [user.name],
+        tables: Object.keys(TABLES).filter((k) => admin || !TABLES[k].adminOnly).map((k) => ({
+          name: k, label: TABLES[k].label, ownerField: TABLES[k].ownerField || null,
+          canWrite: admin || !TABLES[k].adminWrite, columns: cols(k) })),
+      };
+    case 'list': {
+      const t = tbl(p.table);
+      let rows = db[p.table];
+      if (t.ownerField && !admin) rows = rows.filter((r) => r[t.ownerField] === user.name);
+      return rows.map((r) => strip(p.table, r));
+    }
+    case 'create':
+    case 'update': {
+      const t = tbl(p.table, true);
+      const rows = db[p.table];
+      const cur = action === 'update' ? rows.find((r) => r.ID === p.id) : null;
+      if (action === 'update' && !cur) throw new Error('Record not found');
+      if (cur && t.ownerField && !admin && cur[t.ownerField] !== user.name) throw new Error('Not your record');
+      const row = { ...(cur || {}) };
+      cols(p.table).forEach((c) => {
+        if (c.type === 'id') return;
+        if (c.type === 'updated') { row[c.key] = now(); return; }
+        const v = p.row[c.key];
+        if (c.type === 'secret') {
+          if (v) { if (!/^\d{4,8}$/.test(v)) throw new Error('PIN must be 4–8 digits'); row[c.key] = String(v); }
+          else if (!cur) throw new Error('PIN is required for a new account');
+          return;
+        }
+        if (v !== undefined) row[c.key] = String(v ?? '').trim();
+        if (!cur && (c.key === 'Date' || c.key === 'Date Added') && !row[c.key]) row[c.key] = today();
+        if (!cur && c.key === 'Author' && !row[c.key]) row[c.key] = user.name;
+        if (c.required && !row[c.key]) throw new Error(c.label + ' is required');
+      });
+      if (t.ownerField && !admin) row[t.ownerField] = user.name;
+      if (p.table === 'Agents' && rows.some((r) => r.ID !== row.ID && r.Username.toLowerCase() === row.Username.toLowerCase()))
+        throw new Error('Username already taken');
+      if (!cur) { row.ID = id(); rows.push(row); }
+      else Object.assign(cur, row);
+      save(db);
+      return strip(p.table, row);
+    }
+    case 'remove': {
+      tbl(p.table, true);
+      if (!admin) throw new Error('Only admins can delete');
+      if (p.table === 'Agents' && p.id === user.id) throw new Error("You can't delete your own account");
+      db[p.table] = db[p.table].filter((r) => r.ID !== p.id);
+      save(db);
+      return true;
+    }
+    case 'changePin': {
+      if (a.PinHash !== String(p.oldPin)) throw new Error('Current PIN is wrong');
+      if (!/^\d{4,8}$/.test(p.newPin)) throw new Error('PIN must be 4–8 digits');
+      a.PinHash = p.newPin; save(db); return true;
+    }
+    default: throw new Error('Unknown action');
+  }
+}
