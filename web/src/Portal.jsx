@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, SessionExpired } from './api.js';
 import { BrandLogos, SectionTitle, Icon, initials, timeAgo } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
+import { parseOdooExport } from './odooImport.js';
 
 const iconFor = (name) => ({ Agents: 'users', News: 'news', Sales: 'cart' }[name] || 'table');
 
@@ -196,6 +197,23 @@ function TablePage({ table, schema, api, refreshSchema }) {
     catch (e) { setSyncMsg({ err: true, text: e.message }); }
     setSyncing(false);
   };
+  const [preview, setPreview] = useState(null); // parsed Odoo export waiting for confirmation
+  const pickFile = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    setSyncMsg(null); setPreview(null); setSyncing(true);
+    try { const p = await parseOdooExport(file); setPreview({ ...p, fileName: file.name }); }
+    catch (err) { setSyncMsg({ err: true, text: err.message }); }
+    setSyncing(false);
+  };
+  const saveImport = async () => {
+    setSyncing(true);
+    try {
+      const r = await api('importSales', { rows: preview.rows, fileName: preview.fileName });
+      setSyncMsg({ text: 'Saved ' + r.count + ' Telesales sales orders.' }); setPreview(null); await load(); refreshSchema();
+    } catch (err) { setSyncMsg({ err: true, text: err.message }); }
+    setSyncing(false);
+  };
   const fmt = (c, v) => c.format === 'peso' ? peso(v) : c.type === 'updated' ? <span className="muted">{timeAgo(v)}</span> : v;
 
   const shown = useMemo(() => {
@@ -214,7 +232,15 @@ function TablePage({ table, schema, api, refreshSchema }) {
       <SectionTitle size="xl" right={table.canWrite ? (
         <button className="btn-red small" onClick={() => setEditing({})}><Icon name="plus" size={18} />Add {table.label.replace(/s$/, '')}</button>
       ) : table.name === 'Sales' && isAdmin ? (
-        <button className="btn-red small" onClick={sync} disabled={syncing}><Icon name="sync" size={18} />{syncing ? 'Syncing…' : 'Sync from Odoo'}</button>
+        <div className="btn-row">
+          <label className={'btn-red small' + (syncing ? ' disabled' : '')}>
+            <Icon name="plus" size={18} />{syncing ? 'Working…' : 'Upload Odoo export'}
+            <input type="file" accept=".xlsx,.xls,.csv" hidden disabled={syncing} onChange={pickFile} />
+          </label>
+          {schema.odoo?.apiConfigured && (
+            <button className="btn-ghost" onClick={sync} disabled={syncing}><Icon name="sync" size={18} /> Sync from Odoo</button>
+          )}
+        </div>
       ) : null}>{table.ownerField && !isAdmin ? 'My ' + table.label : table.label}</SectionTitle>
 
       {table.name === 'Sales' && (
@@ -224,6 +250,33 @@ function TablePage({ table, schema, api, refreshSchema }) {
         </p>
       )}
       {syncMsg && <div className={syncMsg.err ? 'error' : 'success'}>{syncMsg.text}</div>}
+      {preview && (
+        <div className="card pad import-preview">
+          <p>
+            <b>{preview.fileName}</b>: {preview.inFile} orders in the file. <b>{preview.rows.length}</b> are Telesales
+            orders (Waiting Release / Sales Order) since {preview.from}, worth <b>{peso(preview.rows.reduce((t, r) => t + r.total, 0))}</b>.
+          </p>
+          {preview.warnings.map((w) => <p key={w} className="sync-err">⚠ {w}</p>)}
+          <p className="muted">Saving replaces all sales orders currently in the portal.</p>
+          <div className="btn-row">
+            <button className="btn-ghost" onClick={() => setPreview(null)}>Cancel</button>
+            <button className="btn-red small" onClick={saveImport} disabled={syncing || !preview.rows.length}>{syncing ? 'Saving…' : 'Save to portal'}</button>
+          </div>
+        </div>
+      )}
+      {table.name === 'Sales' && isAdmin && (
+        <details className="howto">
+          <summary>How to export from Odoo</summary>
+          <ol>
+            <li>In Odoo, open <b>Sales → Orders</b> and switch to the <b>list</b> view.</li>
+            <li>Filter to the last 3 months (optional: the portal filters Telesales, status and dates for you).</li>
+            <li>Tick the checkbox at the top of the list to select all, then click <b>Select all</b> if Odoo offers it.</li>
+            <li>Click <b>⚙ Actions → Export</b>. Add these fields: <b>Order Reference, Order Date, Customer, Salesperson, Sales Team, Channel, Status, Untaxed Amount, Total</b>, and optionally <b>Order Lines / Product</b> and <b>Order Lines / Quantity</b>.</li>
+            <li>Save it as a template (e.g. "Telesales portal") so next time you just pick it, then click <b>Export</b> (Excel).</li>
+            <li>Back here, click <b>Upload Odoo export</b> and pick the downloaded file.</li>
+          </ol>
+        </details>
+      )}
       <div className="toolbar">
         <div className="input-icon dark"><Icon name="search" /><input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {filterCols.map((c) => (

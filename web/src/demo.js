@@ -101,6 +101,15 @@ function run(action, p, token) {
           canWrite: !TABLES[k].readOnly && (admin || !TABLES[k].adminWrite), columns: cols(k) })),
         odoo: { lastSync: localStorage.getItem('tsp_demo_sync') || '', lastError: '' },
       };
+    case 'importSales': {
+      if (!admin) throw new Error('Admins only');
+      const names = Object.fromEntries(db.Agents.map((x) => [String(x['Odoo Name'] || x.Name).toLowerCase(), x.Name]));
+      db.Sales = p.rows.map((r) => ({ ID: r.orderNo, 'Order No': r.orderNo, 'Order Date': r.date, Month: r.date.slice(0, 7), Customer: r.customer,
+        Products: r.products, Agent: names[String(r.salesperson).toLowerCase()] || r.salesperson, Channel: r.channel, 'Sales Team': r.team,
+        'Order Status': r.status, Untaxed: String(r.untaxed), Total: String(r.total), 'Updated At': now() }));
+      save(db); localStorage.setItem('tsp_demo_sync', now() + ' (upload)');
+      return { count: db.Sales.length, lastSync: now() };
+    }
     case 'syncOdoo': {
       if (!admin) throw new Error('Admins only');
       db.Sales = sampleSales(); save(db); localStorage.setItem('tsp_demo_sync', now());

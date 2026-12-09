@@ -239,3 +239,12 @@ td.wrap { white-space: pre-line; max-width: 320px; font-size: 13px; color: #cfd8
 .sync-note { color: var(--muted); font-size: 14px; margin: -6px 0 14px; }
 .sync-note b { color: #dfe9f7; }
 .sync-err { color: #ff8a8a; }
+
+.btn-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+label.btn-red { cursor: pointer; }
+label.btn-red.disabled { opacity: .6; pointer-events: none; }
+.import-preview { margin-bottom: 16px; border-color: #1d5c7a; }
+.import-preview p { margin: 0 0 10px; line-height: 1.5; }
+.howto { margin: 0 0 16px; color: #cfd8e6; font-size: 14px; }
+.howto summary { cursor: pointer; color: var(--red-light); font-weight: 500; }
+.howto ol { margin: 10px 0 0; padding-left: 22px; line-height: 1.7; }
