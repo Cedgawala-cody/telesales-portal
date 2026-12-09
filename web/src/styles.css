@@ -228,3 +228,14 @@ tr.clickable:hover td { background: rgba(0, 150, 215, .06); }
 .sidebar .brand.compact .brand-name span { font-size: 14px; color: var(--muted); font-weight: 500; }
 .sidebar .brand.compact .logo-pill { background: transparent; box-shadow: none; padding: 0 4px; }
 .sidebar .logo-sep { background: #2a3f60; }
+
+.num { text-align: right; }
+td.wrap { white-space: pre-line; max-width: 320px; font-size: 13px; color: #cfd8e6; }
+.stat.green { border-left-color: #3ccf7a; }
+.stat b.money { font-size: 28px; }
+.sales-summary { margin-bottom: 22px; }
+.sales-summary td small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.sales-summary .total-row td { border-top: 1px solid #2a3f60; font-weight: 700; }
+.sync-note { color: var(--muted); font-size: 14px; margin: -6px 0 14px; }
+.sync-note b { color: #dfe9f7; }
+.sync-err { color: #ff8a8a; }
