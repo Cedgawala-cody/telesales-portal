@@ -3,12 +3,13 @@
 const KEY = 'tsp_demo_db';
 const today = () => new Date().toISOString().slice(0, 10);
 const now = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
+const lastFrom = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 2); return d.toISOString().slice(0, 10); };
 const id = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
 const TABLES = {
   Agents: { label: 'Agents', adminOnly: true, columns: [
     ['ID', 'id'], ['Name', 'text', 1], ['Username', 'text', 1], ['Role', 'select', 1, ['agent', 'admin']],
-    ['Status', 'select', 1, ['Active', 'Inactive']], ['Team', 'text'], ['Contact', 'text'],
+    ['Status', 'select', 1, ['Active', 'Inactive']], ['Team', 'text'], ['Contact', 'text'], ['Odoo Name', 'text', 0, null, 'Odoo Salesperson Name'],
     ['PinHash', 'secret', 0, null, 'PIN'], ['Updated At', 'updated']] },
   News: { label: 'News', adminWrite: true, columns: [
     ['ID', 'id'], ['Date', 'date'], ['Title', 'text', 1], ['Body', 'textarea', 1],
@@ -18,9 +19,26 @@ const TABLES = {
     ['Product', 'text'], ['Agent', 'agent', 1],
     ['Status', 'select', 1, ['New', 'Contacted', 'Callback', 'Interested', 'Not Interested', 'Sold']],
     ['Follow-up Date', 'date'], ['Notes', 'textarea'], ['Updated At', 'updated']] },
+  Sales: { label: 'Sales Orders', ownerField: 'Agent', readOnly: true, columns: [
+    ['ID', 'id'], ['Order No', 'text'], ['Order Date', 'date'], ['Month', 'text', 0, null, null, { filter: true }],
+    ['Customer', 'text'], ['Products', 'textarea'], ['Agent', 'agent'], ['Channel', 'text'], ['Sales Team', 'text'],
+    ['Order Status', 'text', 0, null, null, { filter: true }], ['Untaxed', 'number', 0, null, null, { format: 'peso' }],
+    ['Total', 'number', 0, null, null, { format: 'peso' }], ['Updated At', 'updated']] },
 };
-const cols = (t) => TABLES[t].columns.map(([key, type, required, options, label]) =>
-  ({ key, type, required: !!required, options: options || null, label: label || key }));
+const cols = (t) => TABLES[t].columns.map(([key, type, required, options, label, extra]) =>
+  ({ key, type, required: !!required, options: options || null, label: label || key, filter: false, format: null, ...(extra || {}) }));
+const ym = (d) => d.toISOString().slice(0, 7);
+function sampleSales() {
+  const out = []; const names = ['Demo Agent', 'Second Agent']; const prods = ['Karofi Livotec 110', 'Filter set 1-2-3', 'Karofi SMAX Pro V', 'Livotec 506'];
+  for (let i = 0; i < 26; i++) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (i % 3)); d.setDate(1 + (i * 3) % 27);
+    const total = [19990, 2490, 24990, 22990][i % 4];
+    out.push({ ID: 'S' + i, 'Order No': 'S' + String(4100 + i).padStart(5, '0'), 'Order Date': d.toISOString().slice(0, 10), Month: ym(d),
+      Customer: 'Customer ' + (i + 1), Products: '1 × ' + prods[i % 4], Agent: names[i % 2 === 0 || i % 5 === 0 ? 0 : 1], Channel: 'Telesales', 'Sales Team': 'Telesales',
+      'Order Status': i % 3 ? 'Sales Order' : 'Waiting Release', Untaxed: (total / 1.12).toFixed(2), Total: String(total), 'Updated At': now() });
+  }
+  return out;
+}
 
 function seed() {
   const sts = ['New', 'Contacted', 'Callback', 'Interested', 'Sold', 'Not Interested'];
@@ -36,6 +54,7 @@ function seed() {
       { ID: 'N2', Date: '2026-12-01', Title: 'Welcome to the Telesales Portal', Author: 'Administrator',
         Body: 'Log in with your username and PIN to see your assigned leads.' },
     ],
+    Sales: sampleSales(),
     Leads: Array.from({ length: 14 }, (_, i) => ({
       ID: 'L' + i, 'Date Added': '2026-12-0' + ((i % 8) + 1), Customer: 'Sample Customer ' + (i + 1),
       Phone: '0917' + String(1000000 + i * 7919).slice(0, 7), Address: 'Quezon City', Product: i % 2 ? 'Filter set' : 'Water purifier',
@@ -43,7 +62,7 @@ function seed() {
     })),
   };
 }
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } };
+const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); return db; } catch { return seed(); } };
 const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
 const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };
 
@@ -68,6 +87,7 @@ function run(action, p, token) {
   const tbl = (n, w) => {
     const t = TABLES[n];
     if (!t) throw new Error('Unknown table');
+    if (w && t.readOnly) throw new Error(t.label + ' is updated from Odoo only');
     if ((t.adminOnly || (w && t.adminWrite)) && !admin) throw new Error('Admins only');
     return t;
   };
@@ -78,8 +98,14 @@ function run(action, p, token) {
         user, agents: admin ? db.Agents.filter((x) => x.Status === 'Active').map((x) => x.Name) : [user.name],
         tables: Object.keys(TABLES).filter((k) => admin || !TABLES[k].adminOnly).map((k) => ({
           name: k, label: TABLES[k].label, ownerField: TABLES[k].ownerField || null,
-          canWrite: admin || !TABLES[k].adminWrite, columns: cols(k) })),
+          canWrite: !TABLES[k].readOnly && (admin || !TABLES[k].adminWrite), columns: cols(k) })),
+        odoo: { lastSync: localStorage.getItem('tsp_demo_sync') || '', lastError: '' },
       };
+    case 'syncOdoo': {
+      if (!admin) throw new Error('Admins only');
+      db.Sales = sampleSales(); save(db); localStorage.setItem('tsp_demo_sync', now());
+      return { count: db.Sales.length, from: lastFrom(), lastSync: now() };
+    }
     case 'list': {
       const t = tbl(p.table);
       let rows = db[p.table];
