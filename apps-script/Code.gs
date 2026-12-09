@@ -147,6 +147,9 @@ function route_(req) {
     case 'syncOdoo':
       if (user.role !== 'admin') throw new Error('Admins only');
       return syncOdooSales();
+    case 'importSales':
+      if (user.role !== 'admin') throw new Error('Admins only');
+      return importSales_(p.rows, p.fileName);
     default: throw new Error('Unknown action');
   }
 }
@@ -215,7 +218,11 @@ function schema_(user) {
   const props = PropertiesService.getScriptProperties();
   return {
     tables: tables, agents: isAdmin ? agents : [user.name], user: user,
-    odoo: { lastSync: props.getProperty('ODOO_LAST_SYNC') || '', lastError: isAdmin ? (props.getProperty('ODOO_LAST_ERROR') || '') : '' }
+    odoo: {
+      lastSync: props.getProperty('ODOO_LAST_SYNC') || '',
+      lastError: isAdmin ? (props.getProperty('ODOO_LAST_ERROR') || '') : '',
+      apiConfigured: !!(props.getProperty('ODOO_LOGIN') && props.getProperty('ODOO_API_KEY'))
+    }
   };
 }
 
@@ -598,4 +605,50 @@ function installDailyOdooSync() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncOdooSales').forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('syncOdooSales').timeBased().everyDays(1).atHour(7).inTimezone(TZ).create();
   Logger.log('Daily Odoo sync installed (7 AM Manila).');
+}
+
+
+/* =====================================================================
+ * IMPORT FROM AN ODOO EXPORT FILE (no API key needed)
+ * The website reads the Excel/CSV exported from Odoo, keeps only
+ * Telesales-channel orders, and sends the rows here. They replace the
+ * Sales tab completely.
+ * ===================================================================== */
+function importSales_(rows, fileName) {
+  if (!Array.isArray(rows)) throw new Error('No rows received');
+  if (rows.length > 20000) throw new Error('Too many rows (max 20,000)');
+  const byOdooName = {};
+  readRows_('Agents').forEach(r => {
+    if (r.Role === 'agent' || r['Odoo Name']) byOdooName[String(r['Odoo Name'] || r.Name).trim().toLowerCase()] = r.Name;
+  });
+  const stamp = now_();
+  const seen = {};
+  const out = [];
+  rows.forEach(r => {
+    const no = String(r.orderNo || '').trim();
+    if (!no || seen[no]) return;
+    seen[no] = true;
+    const date = String(r.date || '').slice(0, 10);
+    const sp = String(r.salesperson || '').trim();
+    out.push({
+      ID: no, 'Order No': no, 'Order Date': date, Month: date.slice(0, 7),
+      Customer: String(r.customer || ''), Products: String(r.products || ''),
+      Agent: byOdooName[sp.toLowerCase()] || sp || '(no salesperson)',
+      Channel: String(r.channel || ''), 'Sales Team': String(r.team || ''),
+      'Order Status': String(r.status || ''),
+      Untaxed: String(Number(r.untaxed) || 0), Total: String(Number(r.total) || 0),
+      'Updated At': stamp
+    });
+  });
+  out.sort((a, b) => String(b['Order Date']).localeCompare(String(a['Order Date'])));
+  withLock_(() => {
+    const sh = ensureSheet_('Sales');
+    const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+    if (out.length) sh.getRange(2, 1, out.length, headers.length).setValues(out.map(r => headers.map(h => r[h] == null ? '' : r[h])));
+  });
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('ODOO_LAST_SYNC', stamp + (fileName ? ' (upload: ' + String(fileName).slice(0, 60) + ')' : ' (upload)'));
+  props.deleteProperty('ODOO_LAST_ERROR');
+  return { count: out.length, lastSync: stamp };
 }
