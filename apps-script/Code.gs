@@ -35,6 +35,7 @@ const TABLES = {
       { key: 'Team', type: 'text' },
       { key: 'Contact', type: 'text' },
       { key: 'Odoo Name', type: 'text', label: 'Odoo Salesperson Name' }, // blank = same as Name
+      { key: 'Pancake Name', type: 'text', label: 'Pancake Name' },        // only if the name in Pancake call center differs
       { key: 'PinHash', type: 'secret', label: 'PIN' },
       { key: 'Updated At', type: 'updated' }
     ]
@@ -127,6 +128,38 @@ const TABLES = {
       { key: 'Total', type: 'number', format: 'peso' }
     ]
   },
+  // Calls per agent per day, from the Pancake call center
+  Calls: {
+    label: 'Calls',
+    ownerField: 'Agent',
+    readOnly: true,
+    hidden: true,
+    columns: [
+      { key: 'ID', type: 'id' },
+      { key: 'Date', type: 'date' },
+      { key: 'Month', type: 'text' },
+      { key: 'Agent', type: 'agent' },
+      { key: 'Pancake Name', type: 'text' },
+      { key: 'Outbound', type: 'number' },
+      { key: 'Answered', type: 'number' },
+      { key: 'Inbound', type: 'number' },
+      { key: 'Talk Minutes', type: 'number' }
+    ]
+  },
+  // Weekly targets per agent, set per month (used by the Sales Report's Weekly Scorecard)
+  AgentTargets: {
+    label: 'Agent Targets',
+    adminOnly: true,
+    columns: [
+      { key: 'ID', type: 'id' },
+      { key: 'Month', type: 'text', required: true, label: 'Month (YYYY-MM)' },
+      { key: 'Agent', type: 'agent', required: true },
+      { key: 'Weekly Revenue', type: 'number', format: 'peso', required: true },
+      { key: 'Weekly Units', type: 'number', required: true, label: 'Weekly Units (orders)' },
+      { key: 'Weekly Calls', type: 'number', required: true },
+      { key: 'Updated At', type: 'updated' }
+    ]
+  },
   // Monthly sales targets per sales team (admins edit these on the Targets page)
   Targets: {
     label: 'Targets',
@@ -196,6 +229,9 @@ function route_(req) {
       if (user.role !== 'admin') throw new Error('Admins only');
       return syncOdooSales();
     case 'reportData': return reportData_();
+    case 'importCalls':
+      if (user.role !== 'admin') throw new Error('Admins only');
+      return importCalls_(p.calls);
     case 'importSales':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importSales_(p.rows, p.fileName, p.lines, p.rejected);
@@ -271,6 +307,7 @@ function schema_(user) {
     odoo: {
       lastSync: props.getProperty('ODOO_LAST_SYNC') || '',
       lastError: isAdmin ? (props.getProperty('ODOO_LAST_ERROR') || '') : '',
+      callsLastSync: props.getProperty('CALLS_LAST_SYNC') || '',
       apiConfigured: !!(props.getProperty('ODOO_LOGIN') && props.getProperty('ODOO_API_KEY'))
     }
   };
@@ -724,7 +761,7 @@ function importSales_(rows, fileName, lines, rejected) {
 /** Sales Report data for the whole Telesales team. Every logged-in user (admin or agent) can read it. */
 function reportData_() {
   const out = {};
-  ['Sales', 'Lines', 'Rejected', 'Targets'].forEach(n => {
+  ['Sales', 'Lines', 'Rejected', 'Targets', 'Calls', 'AgentTargets'].forEach(n => {
     const t = TABLES[n];
     out[n] = readRows_(n).map(r => publicRow_(t, r));
   });
@@ -737,4 +774,53 @@ function writeAll_(name, objs) {
   const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
   if (objs.length) sh.getRange(2, 1, objs.length, headers.length).setValues(objs.map(r => headers.map(h => r[h] == null ? '' : r[h])));
+}
+
+
+/* =====================================================================
+ * CALLS FROM PANCAKE (sent by the "Send Pancake calls" bookmark)
+ * Pancake names are matched to agents: the agent's "Pancake Name" first,
+ * otherwise same last name and first names that start alike
+ * ("Bryan Christian Lontoc" = "Bryan Lontoc", "Ced Gawala" = "Cedric Gawala").
+ * ===================================================================== */
+function importCalls_(calls) {
+  if (!Array.isArray(calls)) throw new Error('No calls received');
+  const words = n => String(n || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const agents = readRows_('Agents');
+  const names = {};
+  agents.forEach(a => { names[a.Name] = [a.Name, a['Odoo Name']].filter(Boolean); });
+  readRows_('Sales').forEach(r => { if (r.Agent && !names[r.Agent]) names[r.Agent] = [r.Agent]; });
+  const exact = {};
+  agents.forEach(a => { if (a['Pancake Name']) exact[String(a['Pancake Name']).trim().toLowerCase()] = a.Name; });
+  const cache = {};
+  const agentFor = pn => {
+    const key = String(pn || '').trim().toLowerCase();
+    if (exact[key]) return exact[key];
+    if (key in cache) return cache[key];
+    const w = words(pn);
+    let found = '';
+    Object.keys(names).some(agent => names[agent].some(n => {
+      const v = words(n);
+      if (!w.length || !v.length) return false;
+      const sameLast = w[w.length - 1] === v[v.length - 1];
+      const firstAlike = w[0].indexOf(v[0]) === 0 || v[0].indexOf(w[0]) === 0;
+      if (sameLast && firstAlike) { found = agent; return true; }
+      return false;
+    }));
+    cache[key] = found || String(pn || '').trim();
+    return cache[key];
+  };
+  const out = calls.map(c => {
+    const date = String(c.date || '').slice(0, 10);
+    return {
+      ID: date + '-' + String(c.name || ''), Date: date, Month: date.slice(0, 7), Agent: agentFor(c.name), 'Pancake Name': String(c.name || ''),
+      Outbound: String(Number(c.outbound) || 0), Answered: String(Number(c.answered) || 0),
+      Inbound: String(Number(c.inbound) || 0), 'Talk Minutes': String(Number(c.talkMin) || 0)
+    };
+  });
+  withLock_(() => writeAll_('Calls', out));
+  const stamp = now_();
+  PropertiesService.getScriptProperties().setProperty('CALLS_LAST_SYNC', stamp);
+  const unmatched = [...new Set(out.filter(r => r.Agent === r['Pancake Name'] && !names[r.Agent]).map(r => r.Agent))];
+  return { count: out.length, unmatched: unmatched, lastSync: stamp };
 }
