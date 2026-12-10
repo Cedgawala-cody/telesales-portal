@@ -3,6 +3,7 @@ import { call, SessionExpired } from './api.js';
 import { BrandLogos, SectionTitle, Icon, initials, timeAgo } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
 import { parseOdooExport } from './odooImport.js';
+import Report from './Report.jsx';
 
 const ODOO_ORIGIN = 'https://g.karofi.com';
 // Bookmark that runs on Odoo and sends Telesales orders here (loads public/odoo-send.js from this site)
@@ -94,7 +95,10 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
         <BrandLogos compact />
         <nav>
           <button className={page === 'dashboard' ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" />Dashboard</button>
-          {tables.map((t) => (
+          {tables.some((t) => t.name === 'Sales') && (
+            <button className={page === 'report' ? 'active' : ''} onClick={() => nav('report')}><Icon name="chart" />Sales Report</button>
+          )}
+          {tables.filter((t) => !t.hidden).map((t) => (
             <button key={t.name} className={page === t.name ? 'active' : ''} onClick={() => nav(t.name)}>
               <Icon name={iconFor(t.name)} />{t.ownerField && user.role !== 'admin' ? 'My ' + t.label : t.label}
             </button>
@@ -111,6 +115,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
       <main className="content">
         <button className="menu-btn" onClick={() => setMenuOpen(true)}><Icon name="menu" /></button>
         {page === 'pin' ? <ChangePin api={api} />
+          : page === 'report' ? <Report schema={schema} api={api} go={go} />
           : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
           : <Dashboard schema={schema} api={api} go={go} />}
       </main>
@@ -129,7 +134,7 @@ function Dashboard({ schema, api, go }) {
   }, []);
 
   const news = (data.News || []).slice().sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
-  const statTables = tables.filter((t) => t.name !== 'News' && t.name !== 'Sales');
+  const statTables = tables.filter((t) => t.name !== 'News' && t.name !== 'Sales' && !t.hidden && t.name !== 'Targets');
   const sales = data.Sales;
   const thisMonth = lastMonths(1)[0];
 
@@ -233,8 +238,8 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
   const saveImport = async () => {
     setSyncing(true);
     try {
-      const r = await api('importSales', { rows: preview.rows, fileName: preview.fileName });
-      setSyncMsg({ text: 'Saved ' + r.count + ' Telesales sales orders.' }); setPreview(null); await load(); refreshSchema();
+      const r = await api('importSales', { rows: preview.rows, fileName: preview.fileName, lines: preview.lines || [], rejected: preview.rejected || [] });
+      setSyncMsg({ text: 'Saved ' + r.count + ' Telesales sales orders' + (r.lines ? ', ' + r.lines + ' product lines' : '') + (r.rejected ? ' and ' + r.rejected + ' rejected quotations' : '') + '. See them in Sales Report.' }); setPreview(null); await load(); refreshSchema();
     } catch (err) { setSyncMsg({ err: true, text: err.message }); }
     setSyncing(false);
   };
@@ -269,7 +274,7 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
 
       {table.name === 'Sales' && (
         <p className="sync-note">
-          Telesales channel orders for this month and the last 2 months, from Odoo. Last updated: <b>{schema.odoo?.lastSync || 'never'}</b>
+          Telesales channel orders from Odoo, by the day they were created. Last updated: <b>{schema.odoo?.lastSync || 'never'}</b>
           {isAdmin && schema.odoo?.lastError && <span className="sync-err"> · Last error: {schema.odoo.lastError}</span>}
         </p>
       )}
@@ -281,6 +286,8 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
             orders (Waiting Release / Sales Order) since {preview.from}, worth <b>{peso(preview.rows.reduce((t, r) => t + r.total, 0))}</b>.
           </p>
           {preview.warnings.map((w) => <p key={w} className="sync-err">⚠ {w}</p>)}
+          {preview.lines ? <p className="muted">Also {preview.lines.length} product lines and {(preview.rejected || []).length} rejected quotations for the Sales Report.</p>
+            : <p className="sync-err">⚠ An Excel file has no product lines or rejected quotations, so the Sales Report's Products tab will be empty. Use the Send to Telesales Portal button for full data.</p>}
           <p className="muted">Saving replaces all sales orders currently in the portal.</p>
           <div className="btn-row">
             <button className="btn-ghost" onClick={() => setPreview(null)}>Cancel</button>
@@ -295,7 +302,7 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
             <li>Drag this button to your browser's bookmarks bar (press <b>Ctrl+Shift+B</b> if the bar is hidden):{' '}
               <a ref={bmRef} className="bookmarklet" onClick={(e) => { e.preventDefault(); alert('Drag this button to your bookmarks bar, then click it while you are on Odoo.'); }}>Send to Telesales Portal</a></li>
             <li>Open Odoo (g.karofi.com) and make sure you are logged in.</li>
-            <li>Click <b>Send to Telesales Portal</b> in your bookmarks bar. It reads the <b>PHI Telesales</b> orders (Waiting Release + Sales Order, this month and the last 2 months) with your Odoo login and opens this page.</li>
+            <li>Click <b>Send to Telesales Portal</b> in your bookmarks bar. It reads the <b>PHI Telesales</b> orders (Waiting Release + Sales Order, this month and the last 3 months), their products and rejected quotations with your Odoo login and opens this page.</li>
             <li>Check the numbers and click <b>Save to portal</b>.</li>
           </ol>
         </details>

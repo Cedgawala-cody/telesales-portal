@@ -24,17 +24,32 @@ const TABLES = {
     ['Customer', 'text'], ['Products', 'textarea'], ['Agent', 'agent'], ['Channel', 'text'], ['Sales Team', 'text'],
     ['Order Status', 'text', 0, null, null, { filter: true }], ['Untaxed', 'number', 0, null, null, { format: 'peso' }],
     ['Total', 'number', 0, null, null, { format: 'peso' }], ['Updated At', 'updated']] },
+  Lines: { label: 'Sales Lines', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
+    ['ID', 'id'], ['Order No', 'text'], ['Order Date', 'date'], ['Month', 'text'], ['Agent', 'agent'], ['Sales Team', 'text'],
+    ['Product', 'text'], ['Category', 'text'], ['Quantity', 'number'], ['Revenue', 'number']] },
+  Rejected: { label: 'Rejected Quotations', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
+    ['ID', 'id'], ['Order No', 'text'], ['Order Date', 'date'], ['Month', 'text'], ['Customer', 'text'], ['Agent', 'agent'], ['Sales Team', 'text'], ['Total', 'number']] },
+  Targets: { label: 'Targets', adminOnly: true, columns: [
+    ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Sales Team', 'text', 1], ['Target', 'number', 1, null, null, { format: 'peso' }], ['Updated At', 'updated']] },
 };
 const cols = (t) => TABLES[t].columns.map(([key, type, required, options, label, extra]) =>
   ({ key, type, required: !!required, options: options || null, label: label || key, filter: false, format: null, ...(extra || {}) }));
 const ym = (d) => d.toISOString().slice(0, 7);
+const PRODS = [['AquaFlow PHC11-100', 'Machine / Basic', 25191], ['Filter HP-6.2S', 'Filter', 5249], ['ThermoPure N69', 'Machine / Hot & Cold', 37493], ['PureFlow U05', 'Machine / Undersink', 18691], ['O-ring', 'Spare part', 26]];
+function sampleLines(sales) {
+  return sales.flatMap((s, i) => [0, 1].slice(0, 1 + (i % 2)).map((k) => { const p = PRODS[(i + k * 2) % PRODS.length]; const q = p[1] === 'Filter' ? 3 : 1;
+    return { ID: s.ID + '-' + k, 'Order No': s['Order No'], 'Order Date': s['Order Date'], Month: s.Month, Agent: s.Agent, 'Sales Team': 'PHI Telesales Team', Product: p[0], Category: p[1], Quantity: String(q), Revenue: String(p[2] * q) }; }));
+}
 function sampleSales() {
   const out = []; const names = ['Demo Agent', 'Second Agent']; const prods = ['Karofi Livotec 110', 'Filter set 1-2-3', 'Karofi SMAX Pro V', 'Livotec 506'];
-  for (let i = 0; i < 26; i++) {
-    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (i % 3)); d.setDate(1 + (i * 3) % 27);
+  const today = new Date().getDate();
+  for (let i = 0; i < 80; i++) {
+    const back = i % 4; const day = 1 + (i * 7) % 28;
+    if (back === 0 && day > today) continue;
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); d.setDate(day);
     const total = [19990, 2490, 24990, 22990][i % 4];
     out.push({ ID: 'S' + i, 'Order No': 'S' + String(4100 + i).padStart(5, '0'), 'Order Date': d.toISOString().slice(0, 10), Month: ym(d),
-      Customer: 'Customer ' + (i + 1), Products: '1 × ' + prods[i % 4], Agent: names[i % 2 === 0 || i % 5 === 0 ? 0 : 1], Channel: 'Telesales', 'Sales Team': 'Telesales',
+      Customer: 'Customer ' + (i + 1), Products: '1 × ' + prods[i % 4], Agent: names[i % 2 === 0 || i % 5 === 0 ? 0 : 1], Channel: 'PHI Telesales', 'Sales Team': 'PHI Telesales Team',
       'Order Status': i % 3 ? 'Sales Order' : 'Waiting Release', Untaxed: (total / 1.12).toFixed(2), Total: String(total), 'Updated At': now() });
   }
   return out;
@@ -55,6 +70,8 @@ function seed() {
         Body: 'Log in with your username and PIN to see your assigned leads.' },
     ],
     Sales: sampleSales(),
+    Targets: [{ ID: 'T1', Month: new Date().toISOString().slice(0, 7), 'Sales Team': 'PHI Telesales Team', Target: '3200000' }],
+    Rejected: [{ ID: 'R1', 'Order No': 'S09410', 'Order Date': new Date().toISOString().slice(0, 10), Month: new Date().toISOString().slice(0, 7), Customer: 'Rejected Customer', Agent: 'Demo Agent', 'Sales Team': 'PHI Telesales Team', Total: '18691.5' }],
     Leads: Array.from({ length: 14 }, (_, i) => ({
       ID: 'L' + i, 'Date Added': '2026-12-0' + ((i % 8) + 1), Customer: 'Sample Customer ' + (i + 1),
       Phone: '0917' + String(1000000 + i * 7919).slice(0, 7), Address: 'Quezon City', Product: i % 2 ? 'Filter set' : 'Water purifier',
@@ -62,7 +79,7 @@ function seed() {
     })),
   };
 }
-const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); return db; } catch { return seed(); } };
+const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; return db; } catch { return seed(); } };
 const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
 const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };
 
@@ -98,7 +115,7 @@ function run(action, p, token) {
         user, agents: admin ? db.Agents.filter((x) => x.Status === 'Active').map((x) => x.Name) : [user.name],
         tables: Object.keys(TABLES).filter((k) => admin || !TABLES[k].adminOnly).map((k) => ({
           name: k, label: TABLES[k].label, ownerField: TABLES[k].ownerField || null,
-          canWrite: !TABLES[k].readOnly && (admin || !TABLES[k].adminWrite), columns: cols(k) })),
+          canWrite: !TABLES[k].readOnly && (admin || !TABLES[k].adminWrite), hidden: !!TABLES[k].hidden, columns: cols(k) })),
         odoo: { lastSync: localStorage.getItem('tsp_demo_sync') || '', lastError: '' },
       };
     case 'importSales': {
@@ -107,8 +124,10 @@ function run(action, p, token) {
       db.Sales = p.rows.map((r) => ({ ID: r.orderNo, 'Order No': r.orderNo, 'Order Date': r.date, Month: r.date.slice(0, 7), Customer: r.customer,
         Products: r.products, Agent: names[String(r.salesperson).toLowerCase()] || r.salesperson, Channel: r.channel, 'Sales Team': r.team,
         'Order Status': r.status, Untaxed: String(r.untaxed), Total: String(r.total), 'Updated At': now() }));
+      db.Lines = (p.lines || []).map((l, i) => ({ ID: l.orderNo + '-' + i, 'Order No': l.orderNo, 'Order Date': l.date, Month: l.date.slice(0, 7), Agent: names[String(l.salesperson).toLowerCase()] || l.salesperson, 'Sales Team': l.team, Product: l.product, Category: l.category, Quantity: String(l.qty), Revenue: String(l.revenue) }));
+      db.Rejected = (p.rejected || []).map((r) => ({ ID: r.orderNo, 'Order No': r.orderNo, 'Order Date': r.date, Month: r.date.slice(0, 7), Customer: r.customer, Agent: names[String(r.salesperson).toLowerCase()] || r.salesperson, 'Sales Team': r.team, Total: String(r.total) }));
       save(db); localStorage.setItem('tsp_demo_sync', now() + ' (upload)');
-      return { count: db.Sales.length, lastSync: now() };
+      return { count: db.Sales.length, lines: db.Lines.length, rejected: db.Rejected.length, lastSync: now() };
     }
     case 'syncOdoo': {
       if (!admin) throw new Error('Admins only');
