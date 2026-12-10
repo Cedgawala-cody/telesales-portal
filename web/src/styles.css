@@ -298,3 +298,11 @@ td.up { color: #8fe3b4; } td.down { color: #ff9a9a; }
   .card { box-shadow: none; border-color: #ccc; background: #fff; }
   .kpi.big b { color: #000; background: none; -webkit-text-fill-color: #000; }
 }
+
+.score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 18px; align-items: start; }
+.score th.score-title { text-align: center; font-size: 15px; color: #fff; letter-spacing: 1px; }
+.score .score-sub th { text-align: center; text-transform: none; font-size: 13px; color: var(--aqua); padding-top: 0; }
+.score th.score-name { vertical-align: middle; }
+.score td.score-actual { font-weight: 700; color: #fff; }
+.score td.neg { color: #ff8a8a; } .score td.pos { color: #8fe3b4; }
+.calls-table th small, .calls-table td small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; margin-top: 2px; }

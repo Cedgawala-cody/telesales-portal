@@ -6,6 +6,7 @@ import { parseOdooExport } from './odooImport.js';
 import Report from './Report.jsx';
 
 const ODOO_ORIGIN = 'https://g.karofi.com';
+const PANCAKE_ORIGIN = 'https://pancake.ph';
 // Bookmark that runs on Odoo and sends Telesales orders here (loads public/odoo-send.js from this site)
 const bookmarkletHref = () => {
   const src = new URL('odoo-send.js', window.location.href.split('#')[0]).href;
@@ -76,18 +77,39 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
 
   // Receive Telesales orders sent by the "Send to Telesales Portal" bookmark on Odoo
   const [odooImport, setOdooImport] = useState(null);
+  const [callsImport, setCallsImport] = useState(null);
+  const [callsMsg, setCallsMsg] = useState(null);
+  const [reportKey, setReportKey] = useState(0);
   useEffect(() => {
     if (user.role !== 'admin') return;
     const onMsg = (e) => {
-      if (e.origin !== ODOO_ORIGIN || !e.data || e.data.type !== 'tsp-odoo-import' || !Array.isArray(e.data.rows)) return;
-      try { e.source.postMessage({ type: 'tsp-received' }, ODOO_ORIGIN); } catch { /* window closed */ }
-      setOdooImport({ ...e.data, at: Date.now() });
-      go('Sales');
+      if (!e.data) return;
+      if (e.origin === ODOO_ORIGIN && e.data.type === 'tsp-odoo-import' && Array.isArray(e.data.rows)) {
+        try { e.source.postMessage({ type: 'tsp-received' }, ODOO_ORIGIN); } catch { /* window closed */ }
+        setOdooImport({ ...e.data, at: Date.now() });
+        go('Sales');
+      }
+      if (e.origin === PANCAKE_ORIGIN && e.data.type === 'tsp-calls-import' && Array.isArray(e.data.calls)) {
+        try { e.source.postMessage({ type: 'tsp-received' }, PANCAKE_ORIGIN); } catch { /* window closed */ }
+        setCallsMsg(null);
+        setCallsImport(e.data);
+        go('report');
+      }
     };
     window.addEventListener('message', onMsg);
-    if (window.opener) { try { window.opener.postMessage({ type: 'tsp-ready' }, ODOO_ORIGIN); } catch { /* ignore */ } }
+    if (window.opener) {
+      [ODOO_ORIGIN, PANCAKE_ORIGIN].forEach((o) => { try { window.opener.postMessage({ type: 'tsp-ready' }, o); } catch { /* other site */ } });
+    }
     return () => window.removeEventListener('message', onMsg);
   }, []);
+  const saveCalls = async () => {
+    try {
+      const r = await api('importCalls', { calls: callsImport.calls });
+      setCallsImport(null);
+      setCallsMsg({ text: 'Saved ' + r.count + ' agent-days of calls.' + (r.unmatched && r.unmatched.length ? ' Not matched to an agent: ' + r.unmatched.join(', ') + ' (set their Pancake Name on the Agents page).' : '') });
+      setReportKey((k) => k + 1);
+    } catch (err) { setCallsMsg({ err: true, text: err.message }); }
+  };
 
   return (
     <div className="portal">
@@ -114,8 +136,16 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <main className="content">
         <button className="menu-btn" onClick={() => setMenuOpen(true)}><Icon name="menu" /></button>
+        {callsImport && (
+          <div className="card pad import-preview">
+            <p><b>Calls from Pancake:</b> {callsImport.calls.length} agent-days ({new Set(callsImport.calls.map((c) => c.name)).size} people), {callsImport.from} to {callsImport.to}, {callsImport.calls.reduce((t, c) => t + c.outbound, 0).toLocaleString()} outbound calls.</p>
+            <p className="muted">Saving replaces the calls currently in the portal.</p>
+            <div className="btn-row"><button className="btn-ghost" onClick={() => setCallsImport(null)}>Cancel</button><button className="btn-red small" onClick={saveCalls}>Save calls</button></div>
+          </div>
+        )}
+        {callsMsg && <div className={callsMsg.err ? 'error' : 'success'}>{callsMsg.text}</div>}
         {page === 'pin' ? <ChangePin api={api} />
-          : page === 'report' ? <Report schema={schema} api={api} go={go} />
+          : page === 'report' ? <Report key={reportKey} schema={schema} api={api} go={go} />
           : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
           : <Dashboard schema={schema} api={api} go={go} />}
       </main>
@@ -134,7 +164,7 @@ function Dashboard({ schema, api, go }) {
   }, []);
 
   const news = (data.News || []).slice().sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
-  const statTables = tables.filter((t) => t.name !== 'News' && t.name !== 'Sales' && !t.hidden && t.name !== 'Targets');
+  const statTables = tables.filter((t) => t.name !== 'News' && t.name !== 'Sales' && !t.hidden && t.name !== 'Targets' && t.name !== 'AgentTargets');
   const sales = data.Sales;
   const thisMonth = lastMonths(1)[0];
 

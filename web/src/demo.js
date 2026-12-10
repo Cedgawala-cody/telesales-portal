@@ -29,6 +29,11 @@ const TABLES = {
     ['Product', 'text'], ['Category', 'text'], ['Quantity', 'number'], ['Revenue', 'number']] },
   Rejected: { label: 'Rejected Quotations', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
     ['ID', 'id'], ['Order No', 'text'], ['Order Date', 'date'], ['Month', 'text'], ['Customer', 'text'], ['Agent', 'agent'], ['Sales Team', 'text'], ['Total', 'number']] },
+  Calls: { label: 'Calls', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
+    ['ID', 'id'], ['Date', 'date'], ['Month', 'text'], ['Agent', 'agent'], ['Pancake Name', 'text'], ['Outbound', 'number'], ['Answered', 'number'], ['Inbound', 'number'], ['Talk Minutes', 'number']] },
+  AgentTargets: { label: 'Agent Targets', adminOnly: true, columns: [
+    ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Agent', 'agent', 1], ['Weekly Revenue', 'number', 1, null, null, { format: 'peso' }],
+    ['Weekly Units', 'number', 1, null, 'Weekly Units (orders)'], ['Weekly Calls', 'number', 1], ['Updated At', 'updated']] },
   Targets: { label: 'Targets', adminOnly: true, columns: [
     ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Sales Team', 'text', 1], ['Target', 'number', 1, null, null, { format: 'peso' }], ['Updated At', 'updated']] },
 };
@@ -39,6 +44,15 @@ const PRODS = [['AquaFlow PHC11-100', 'Machine / Basic', 25191], ['Filter HP-6.2
 function sampleLines(sales) {
   return sales.flatMap((s, i) => [0, 1].slice(0, 1 + (i % 2)).map((k) => { const p = PRODS[(i + k * 2) % PRODS.length]; const q = p[1] === 'Filter' ? 3 : 1;
     return { ID: s.ID + '-' + k, 'Order No': s['Order No'], 'Order Date': s['Order Date'], Month: s.Month, Agent: s.Agent, 'Sales Team': 'PHI Telesales Team', Product: p[0], Category: p[1], Quantity: String(q), Revenue: String(p[2] * q) }; }));
+}
+function sampleCalls() {
+  const out = []; const d = new Date(); d.setDate(d.getDate() - 70);
+  for (let i = 0; i <= 70; i++, d.setDate(d.getDate() + 1)) {
+    if (d.getDay() === 0) continue;
+    const day = d.toISOString().slice(0, 10);
+    [['Demo Agent', 55], ['Second Agent', 38]].forEach(([a, base], k) => out.push({ ID: day + k, Date: day, Month: day.slice(0, 7), Agent: a, 'Pancake Name': a, Outbound: String(base + (i * 7 + k * 13) % 30), Answered: String(8 + (i * 3) % 12), Inbound: '0', 'Talk Minutes': String(20 + (i * 5) % 40) }));
+  }
+  return out;
 }
 function sampleSales() {
   const out = []; const names = ['Demo Agent', 'Second Agent']; const prods = ['Karofi Livotec 110', 'Filter set 1-2-3', 'Karofi SMAX Pro V', 'Livotec 506'];
@@ -79,7 +93,9 @@ function seed() {
     })),
   };
 }
-const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; return db; } catch { return seed(); } };
+const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; if (!db.Calls) db.Calls = sampleCalls();
+  if (!db.AgentTargets) db.AgentTargets = [['Demo Agent', 110000, 4, 250], ['Second Agent', 62000, 3, 250]].map(([a, r, u, c], i) => ({ ID: 'AT' + i, Month: new Date().toISOString().slice(0, 7), Agent: a, 'Weekly Revenue': String(r), 'Weekly Units': String(u), 'Weekly Calls': String(c) }));
+  return db; } catch { return seed(); } };
 const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
 const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };
 
@@ -110,14 +126,20 @@ function run(action, p, token) {
   };
   switch (action) {
     case 'logout': return true;
-    case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
+    case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets', 'Calls', 'AgentTargets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
+    case 'importCalls': {
+      if (!admin) throw new Error('Admins only');
+      db.Calls = p.calls.map((c) => ({ ID: c.date + c.name, Date: c.date, Month: c.date.slice(0, 7), Agent: c.name, 'Pancake Name': c.name, Outbound: String(c.outbound), Answered: String(c.answered), Inbound: String(c.inbound || 0), 'Talk Minutes': String(c.talkMin || 0) }));
+      save(db); localStorage.setItem('tsp_demo_calls', now());
+      return { count: db.Calls.length, unmatched: [], lastSync: now() };
+    }
     case 'schema':
       return {
         user, agents: admin ? db.Agents.filter((x) => x.Status === 'Active').map((x) => x.Name) : [user.name],
         tables: Object.keys(TABLES).filter((k) => admin || !TABLES[k].adminOnly).map((k) => ({
           name: k, label: TABLES[k].label, ownerField: TABLES[k].ownerField || null,
           canWrite: !TABLES[k].readOnly && (admin || !TABLES[k].adminWrite), hidden: !!TABLES[k].hidden, columns: cols(k) })),
-        odoo: { lastSync: localStorage.getItem('tsp_demo_sync') || '', lastError: '' },
+        odoo: { lastSync: localStorage.getItem('tsp_demo_sync') || '', lastError: '', callsLastSync: localStorage.getItem('tsp_demo_calls') || '' },
       };
     case 'importSales': {
       if (!admin) throw new Error('Admins only');

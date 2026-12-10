@@ -125,16 +125,18 @@ export default function Report({ schema, api, go }) {
     const lines = (raw.Lines || []).map((r) => ({ no: r['Order No'], date: r['Order Date'], agent: r.Agent, team: r['Sales Team'] || '(no team)', product: r.Product, category: r.Category || '(no category)', qty: num(r.Quantity), revenue: num(r.Revenue) }));
     const rejected = (raw.Rejected || []).map((r) => ({ no: r['Order No'], date: r['Order Date'], customer: r.Customer, agent: r.Agent, team: r['Sales Team'] || '(no team)', status: 'Rejected', total: num(r.Total) }));
     const targets = (raw.Targets || []).map((r) => ({ month: String(r.Month).slice(0, 7), team: r['Sales Team'], target: num(r.Target) }));
+    const calls = (raw.Calls || []).map((r) => ({ date: r.Date, agent: r.Agent, outbound: num(r.Outbound), answered: num(r.Answered), inbound: num(r.Inbound), talk: num(r['Talk Minutes']) }));
+    const agentTargets = (raw.AgentTargets || []).map((r) => ({ month: String(r.Month).slice(0, 7), agent: r.Agent, rev: num(r['Weekly Revenue']), units: num(r['Weekly Units']), calls: num(r['Weekly Calls']) }));
     const months = [...new Set(sales.map((s) => ymOf(s.date)).filter(Boolean))].sort();
-    return { sales, lines, rejected, targets, months };
+    return { sales, lines, rejected, targets, calls, agentTargets, months };
   }, [raw]);
 
-  const agentNames = useMemo(() => (data ? [...new Set(data.sales.map((s) => s.agent).filter(Boolean))].sort() : []), [data]);
+  const agentNames = useMemo(() => (data ? [...new Set([...data.sales.map((s) => s.agent), ...data.calls.map((c) => c.agent), ...data.agentTargets.map((t) => t.agent)].filter(Boolean))].sort() : []), [data]);
   // the same report for one agent only: keep that agent's orders, lines and rejected quotations
   const view = useMemo(() => {
     if (!data || !who) return data;
     const mine = (x) => x.agent === who;
-    return { ...data, sales: data.sales.filter(mine), lines: data.lines.filter(mine), rejected: data.rejected.filter(mine), agent: who };
+    return { ...data, sales: data.sales.filter(mine), lines: data.lines.filter(mine), rejected: data.rejected.filter(mine), calls: data.calls.filter(mine), agentTargets: data.agentTargets.filter(mine), agent: who };
   }, [data, who]);
 
   const P = useMemo(() => makePeriod(kind, fromM, toM <= fromM ? fromM : toM), [kind, fromM, toM]);
@@ -143,8 +145,8 @@ export default function Report({ schema, api, go }) {
   if (!data) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="card pad loading">Loading sales…</div></>;
 
   const monthOpts = data.months.length ? monthsBetween(data.months[0], ymOf(today)) : [ymOf(today)];
-  const tabs = [['overview', 'Overview'], ['teams', 'Teams'], ['targets', 'Targets'], ['agents', 'Agents'], ['products', 'Products'], ['trends', 'Trends']];
-  const ctx = { data: view, P, isAdmin, go, today, monthOpts };
+  const tabs = [['overview', 'Overview'], ['scorecard', 'Weekly Scorecard'], ['calls', 'Calls'], ['teams', 'Teams'], ['targets', 'Targets'], ['agents', 'Agents'], ['products', 'Products'], ['trends', 'Trends']];
+  const ctx = { data: view, P, isAdmin, go, today, monthOpts, schema };
   const scope = who ? who : 'Telesales';
 
   return (
@@ -173,13 +175,15 @@ export default function Report({ schema, api, go }) {
       <nav className="report-tabs no-print">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
-      {tab !== 'trends' && <p className="period-line">{scope} · {rangeLabel(P.start, P.end)}, compared with {rangeLabel(P.cStart, P.cEnd)}</p>}
+      {!['trends', 'scorecard', 'calls'].includes(tab) && <p className="period-line">{scope} · {rangeLabel(P.start, P.end)}, compared with {rangeLabel(P.cStart, P.cEnd)}</p>}
       {tab === 'overview' && <Overview {...ctx} />}
       {tab === 'teams' && <Teams {...ctx} />}
       {tab === 'targets' && <Targets {...ctx} />}
       {tab === 'agents' && <Agents {...ctx} />}
       {tab === 'products' && <Products {...ctx} />}
       {tab === 'trends' && <Trends {...ctx} />}
+      {tab === 'scorecard' && <Scorecard {...ctx} />}
+      {tab === 'calls' && <Calls {...ctx} />}
       <p className="report-foot">
         Revenue is each order's total after discounts, VAT included. Only orders in Waiting Release or Sales Order are counted;
         the Overview totals also include Rejected quotations (a "rejected" note in their Odoo log). Orders are placed on the day
@@ -504,6 +508,138 @@ function Trends({ data, today, monthOpts }) {
           </tbody>
         </table>
       </div>
+    </>
+  );
+}
+
+/* ---------------- Weekly Scorecard: Revenue, Units, Calls vs weekly targets per agent ---------------- */
+// Revenue = Waiting Release + Sales Order totals; Units = number of those orders; Calls = outbound calls in Pancake.
+const scoreColor = (actual, target) => {
+  if (!target) return undefined;
+  const r = actual / target;
+  return r >= 1 ? 'rgba(63, 191, 110, .55)' : r >= 0.75 ? 'rgba(160, 200, 80, .45)' : r >= 0.5 ? 'rgba(230, 190, 60, .45)' : r >= 0.25 ? 'rgba(240, 140, 60, .45)' : 'rgba(229, 72, 77, .5)';
+};
+
+function ScoreTable({ title, sub, rows, fmt, total }) {
+  return (
+    <div className="card table-wrap score">
+      <table>
+        <thead>
+          <tr><th rowSpan={2} className="score-name">Salesperson</th><th colSpan={3} className="score-title">{title}</th></tr>
+          <tr><th className="num">Target</th><th className="num">Actual</th><th className="num">Variance</th></tr>
+          <tr className="score-sub"><th /><th colSpan={3}>{sub}</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.agent}><td>{r.agent}</td><td className="num">{r.t ? fmt(r.t) : '—'}</td>
+              <td className="num score-actual" style={{ background: scoreColor(r.a, r.t) }}>{r.a ? fmt(r.a) : ''}</td>
+              <td className={'num ' + (r.a - r.t < 0 ? 'neg' : 'pos')}>{r.t || r.a ? (r.a - r.t < 0 ? '- ' : '') + fmt(Math.abs(r.a - r.t)) : ''}</td></tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4} className="empty">No agents yet.</td></tr>}
+          {rows.length > 0 && (
+            <tr className="total-row"><td>Grand Total</td><td className="num">{fmt(total.t)}</td><td className="num">{fmt(total.a)}</td><td className="num">{(total.a - total.t < 0 ? '- ' : '') + fmt(Math.abs(total.a - total.t))}</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Scorecard({ data, today, monthOpts, isAdmin, go }) {
+  const [month, setMonth] = useState(ymOf(today));
+  const weeks = weeksOfMonth(month);
+  const curIdx = weeks.findIndex((w) => today >= w.start && today <= w.end);
+  const [wk, setWk] = useState(curIdx >= 0 ? String(curIdx) : 'all');
+  const w = wk === 'all' || !weeks[+wk] ? null : weeks[+wk];
+  const start = w ? w.start : month + '-01', end = w ? w.end : monthEnd(month);
+  const nWeeks = w ? 1 : weeks.length;
+  const label = w ? 'Week ' + (+wk + 1) + ' (' + rangeLabel(w.start, w.end).replace(/ \d{4}$/, '') + ')' : monthLabel(month) + ' (' + weeks.length + ' weeks)';
+
+  const T = data.agentTargets.filter((t) => t.month === month);
+  const S = data.sales.filter((s) => inRange(s.date, start, end));
+  const C = data.calls.filter((c) => inRange(c.date, start, end));
+  const tBy = Object.fromEntries(T.map((t) => [t.agent, t]));
+  const sBy = groupBy(S, (x) => x.agent), cBy = groupBy(C, (x) => x.agent);
+  const agents = [...new Set([...T.map((t) => t.agent), ...Object.keys(sBy), ...Object.keys(cBy)])]
+    .sort((a, b) => (tBy[b] ? 1 : 0) - (tBy[a] ? 1 : 0) || sum(sBy[b] || [], (x) => x.total) - sum(sBy[a] || [], (x) => x.total));
+  const build = (tKey, actual) => {
+    const rows = agents.map((a) => ({ agent: a, t: (tBy[a] ? tBy[a][tKey] : 0) * nWeeks, a: actual(a) }));
+    return { rows, total: { t: sum(rows, (r) => r.t), a: sum(rows, (r) => r.a) } };
+  };
+  const rev = build('rev', (a) => sum(sBy[a] || [], (x) => x.total));
+  const units = build('units', (a) => (sBy[a] || []).length);
+  const calls = build('calls', (a) => sum(cBy[a] || [], (x) => x.outbound));
+  const pesoC = (v) => '₱' + num(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const int = (v) => Math.round(num(v)).toLocaleString();
+
+  return (
+    <>
+      <div className="report-bar">
+        <label>Month <select value={month} onChange={(e) => { setMonth(e.target.value); setWk('all'); }}>{monthOpts.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
+        <div className="seg">
+          {weeks.map((x, i) => <button key={i} className={wk === String(i) ? 'on' : ''} onClick={() => setWk(String(i))} title={rangeLabel(x.start, x.end)}>W{i + 1}</button>)}
+          <button className={wk === 'all' ? 'on' : ''} onClick={() => setWk('all')}>Whole month</button>
+        </div>
+      </div>
+      <p className="muted small">Weekly targets are set per agent for each month{w ? '' : ', and multiplied by the number of weeks for the whole month'}. Revenue counts Waiting Release + Sales Order orders by the day they were created; Units is the number of those orders; Calls are outbound calls in Pancake.</p>
+      {!T.length && (
+        <div className="card pad empty-targets">No weekly targets for {monthLabel(month)} yet.{isAdmin ? <button className="btn-ghost" onClick={() => go('AgentTargets')}>Add agent targets</button> : ' Your admin can add them.'}</div>
+      )}
+      {!data.calls.length && <div className="card pad empty-targets">No calls loaded yet. {isAdmin ? 'Use the Send Pancake calls button on the Calls tab.' : 'Your admin can load them from Pancake.'}</div>}
+      <div className="score-grid">
+        <ScoreTable title="REVENUE" sub={label} rows={rev.rows} total={rev.total} fmt={pesoC} />
+        <ScoreTable title="UNITS" sub={label} rows={units.rows} total={units.total} fmt={int} />
+        <ScoreTable title="CALLS" sub={label} rows={calls.rows} total={calls.total} fmt={int} />
+      </div>
+    </>
+  );
+}
+
+/* ---------------- Calls: Today, Yesterday, This week, Last week, This month, Last month ---------------- */
+const pancakeBookmark = () => {
+  const src = new URL('pancake-send.js', window.location.href.split('#')[0]).href;
+  return "javascript:(()=>{const s=document.createElement('script');s.src='" + src + "?'+Date.now();document.body.appendChild(s)})()";
+};
+function Calls({ data, today, isAdmin, schema }) {
+  const [y, m, d] = parse(today);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const weekStart = addDays(today, -((dow + 6) % 7)); // Monday
+  const cur = ymOf(today), last = shiftMonth(cur, -1);
+  const periods = [
+    ['Today', today, today], ['Yesterday', addDays(today, -1), addDays(today, -1)],
+    ['This week', weekStart, today], ['Last week', addDays(weekStart, -7), addDays(weekStart, -1)],
+    ['This month', cur + '-01', today], ['Last month', last + '-01', monthEnd(last)],
+  ];
+  const by = groupBy(data.calls, (c) => c.agent);
+  const agents = Object.keys(by).sort((a, b) => sum(by[b].filter((c) => inRange(c.date, cur + '-01', today)), (c) => c.outbound) - sum(by[a].filter((c) => inRange(c.date, cur + '-01', today)), (c) => c.outbound));
+  const cell = (list, [, a, b]) => { const l = list.filter((c) => inRange(c.date, a, b)); return { o: sum(l, (c) => c.outbound), ans: sum(l, (c) => c.answered), t: sum(l, (c) => c.talk) }; };
+  const bmRef = (el) => { if (el) el.setAttribute('href', pancakeBookmark()); };
+  return (
+    <>
+      <SectionTitle>Calls per agent</SectionTitle>
+      <p className="muted small">Outbound calls from the Pancake call center, with answered calls and talk time below. Weeks run Monday to Sunday. Calls updated: <b>{schema.odoo?.callsLastSync || 'never'}</b></p>
+      <div className="card table-wrap">
+        <table className="calls-table">
+          <thead><tr><th>Agent</th>{periods.map(([l, a, b]) => <th key={l} className="num" title={rangeLabel(a, b)}>{l}<small>{rangeLabel(a, b).replace(/ \d{4}$/, '')}</small></th>)}</tr></thead>
+          <tbody>
+            {agents.map((ag) => (
+              <tr key={ag}><td>{ag}</td>{periods.map((p) => { const c = cell(by[ag], p); return <td key={p[0]} className="num">{c.o ? <><b>{c.o.toLocaleString()}</b><small>{c.ans} answered · {c.t} min</small></> : <span className="muted">—</span>}</td>; })}</tr>
+            ))}
+            {agents.length > 0 && <tr className="total-row"><td>Total</td>{periods.map((p) => { const c = cell(data.calls, p); return <td key={p[0]} className="num"><b>{c.o.toLocaleString()}</b><small>{c.ans} answered</small></td>; })}</tr>}
+            {!agents.length && <tr><td colSpan={7} className="empty">No calls loaded yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {isAdmin && (
+        <details className="howto" open={!data.calls.length}>
+          <summary>Load calls from Pancake (one click)</summary>
+          <ol>
+            <li>Drag this button to your bookmarks bar: <a ref={bmRef} className="bookmarklet" onClick={(e) => { e.preventDefault(); alert('Drag this button to your bookmarks bar, then click it while you are on Pancake.'); }}>Send Pancake calls</a></li>
+            <li>Open Pancake (pancake.ph) while logged in, then click <b>Send Pancake calls</b>. It reads each agent's calls per day for this month and the last 3 months.</li>
+            <li>This portal opens; click <b>Save calls</b>. If an agent's name in Pancake is different, fill in their <b>Pancake Name</b> on the Agents page.</li>
+          </ol>
+        </details>
+      )}
     </>
   );
 }
