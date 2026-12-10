@@ -4,6 +4,13 @@ import { BrandLogos, SectionTitle, Icon, initials, timeAgo } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
 import { parseOdooExport } from './odooImport.js';
 
+const ODOO_ORIGIN = 'https://g.karofi.com';
+// Bookmark that runs on Odoo and sends Telesales orders here (loads public/odoo-send.js from this site)
+const bookmarkletHref = () => {
+  const src = new URL('odoo-send.js', window.location.href.split('#')[0]).href;
+  return "javascript:(()=>{const s=document.createElement('script');s.src='" + src + "?'+Date.now();document.body.appendChild(s)})()";
+};
+
 const iconFor = (name) => ({ Agents: 'users', News: 'news', Sales: 'cart' }[name] || 'table');
 
 export const peso = (v) => '₱' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -66,6 +73,21 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
 
   const nav = (p) => { go(p); setMenuOpen(false); };
 
+  // Receive Telesales orders sent by the "Send to Telesales Portal" bookmark on Odoo
+  const [odooImport, setOdooImport] = useState(null);
+  useEffect(() => {
+    if (user.role !== 'admin') return;
+    const onMsg = (e) => {
+      if (e.origin !== ODOO_ORIGIN || !e.data || e.data.type !== 'tsp-odoo-import' || !Array.isArray(e.data.rows)) return;
+      try { e.source.postMessage({ type: 'tsp-received' }, ODOO_ORIGIN); } catch { /* window closed */ }
+      setOdooImport({ ...e.data, at: Date.now() });
+      go('Sales');
+    };
+    window.addEventListener('message', onMsg);
+    if (window.opener) { try { window.opener.postMessage({ type: 'tsp-ready' }, ODOO_ORIGIN); } catch { /* ignore */ } }
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
   return (
     <div className="portal">
       <aside className={'sidebar' + (menuOpen ? ' open' : '')}>
@@ -89,7 +111,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
       <main className="content">
         <button className="menu-btn" onClick={() => setMenuOpen(true)}><Icon name="menu" /></button>
         {page === 'pin' ? <ChangePin api={api} />
-          : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} />
+          : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
           : <Dashboard schema={schema} api={api} go={go} />}
       </main>
     </div>
@@ -173,7 +195,7 @@ function Dashboard({ schema, api, go }) {
 
 /* ---------------- Table page ---------------- */
 
-function TablePage({ table, schema, api, refreshSchema }) {
+function TablePage({ table, schema, api, refreshSchema, odooImport }) {
   const { user } = schema;
   const isAdmin = user.role === 'admin';
   const [rows, setRows] = useState(null);
@@ -198,6 +220,8 @@ function TablePage({ table, schema, api, refreshSchema }) {
     setSyncing(false);
   };
   const [preview, setPreview] = useState(null); // parsed Odoo export waiting for confirmation
+  useEffect(() => { if (odooImport) { setSyncMsg(null); setPreview(odooImport); } }, [odooImport]);
+  const bmRef = (el) => { if (el) el.setAttribute('href', bookmarkletHref()); };
   const pickFile = async (e) => {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
@@ -265,8 +289,20 @@ function TablePage({ table, schema, api, refreshSchema }) {
         </div>
       )}
       {table.name === 'Sales' && isAdmin && (
+        <details className="howto" open={!schema.odoo?.lastSync}>
+          <summary>Get orders straight from Odoo (one click, no API key)</summary>
+          <ol>
+            <li>Drag this button to your browser's bookmarks bar (press <b>Ctrl+Shift+B</b> if the bar is hidden):{' '}
+              <a ref={bmRef} className="bookmarklet" onClick={(e) => { e.preventDefault(); alert('Drag this button to your bookmarks bar, then click it while you are on Odoo.'); }}>Send to Telesales Portal</a></li>
+            <li>Open Odoo (g.karofi.com) and make sure you are logged in.</li>
+            <li>Click <b>Send to Telesales Portal</b> in your bookmarks bar. It reads the <b>PHI Telesales</b> orders (Waiting Release + Sales Order, this month and the last 2 months) with your Odoo login and opens this page.</li>
+            <li>Check the numbers and click <b>Save to portal</b>.</li>
+          </ol>
+        </details>
+      )}
+      {table.name === 'Sales' && isAdmin && (
         <details className="howto">
-          <summary>How to export from Odoo</summary>
+          <summary>Or upload an Excel export from Odoo</summary>
           <ol>
             <li>In Odoo, open <b>Sales → Orders</b> and switch to the <b>list</b> view.</li>
             <li>Filter to the last 3 months (optional: the portal filters Telesales, status and dates for you).</li>

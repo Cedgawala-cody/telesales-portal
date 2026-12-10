@@ -248,3 +248,5 @@ label.btn-red.disabled { opacity: .6; pointer-events: none; }
 .howto { margin: 0 0 16px; color: #cfd8e6; font-size: 14px; }
 .howto summary { cursor: pointer; color: var(--red-light); font-weight: 500; }
 .howto ol { margin: 10px 0 0; padding-left: 22px; line-height: 1.7; }
+
+.bookmarklet { display: inline-block; margin-left: 6px; padding: 5px 12px; border-radius: 8px; background: linear-gradient(90deg, var(--red), var(--aqua)); color: #fff !important; font-weight: 700; text-decoration: none; cursor: grab; }
