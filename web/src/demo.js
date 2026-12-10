@@ -32,8 +32,11 @@ const TABLES = {
   Calls: { label: 'Calls', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
     ['ID', 'id'], ['Date', 'date'], ['Month', 'text'], ['Agent', 'agent'], ['Pancake Name', 'text'], ['Outbound', 'number'], ['Answered', 'number'], ['Inbound', 'number'], ['Talk Minutes', 'number']] },
   AgentTargets: { label: 'Agent Targets', adminOnly: true, columns: [
-    ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Agent', 'agent', 1], ['Weekly Revenue', 'number', 1, null, null, { format: 'peso' }],
-    ['Weekly Units', 'number', 1, null, 'Weekly Units (orders)'], ['Weekly Calls', 'number', 1], ['Updated At', 'updated']] },
+    ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Agent', 'agent', 1], ['Campaign', 'select', 0, ['Karofi', 'Livotec']],
+    ['Monthly Revenue', 'number', 1, null, null, { format: 'peso' }], ['Monthly Units', 'number', 1],
+    ['Week 1', 'number', 0, null, 'Week 1 Revenue', { format: 'peso' }], ['Week 2', 'number', 0, null, 'Week 2 Revenue', { format: 'peso' }], ['Week 3', 'number', 0, null, 'Week 3 Revenue', { format: 'peso' }],
+    ['Week 4', 'number', 0, null, 'Week 4 Revenue', { format: 'peso' }], ['Week 5', 'number', 0, null, 'Week 5 Revenue', { format: 'peso' }],
+    ['Calls per Day', 'number', 0, null, 'Calls per Day (Mon-Sat)'], ['Updated At', 'updated']] },
   Targets: { label: 'Targets', adminOnly: true, columns: [
     ['ID', 'id'], ['Month', 'text', 1, null, 'Month (YYYY-MM)'], ['Sales Team', 'text', 1], ['Target', 'number', 1, null, null, { format: 'peso' }], ['Updated At', 'updated']] },
 };
@@ -94,7 +97,7 @@ function seed() {
   };
 }
 const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; if (!db.Calls) db.Calls = sampleCalls();
-  if (!db.AgentTargets) db.AgentTargets = [['Demo Agent', 110000, 4, 250], ['Second Agent', 62000, 3, 250]].map(([a, r, u, c], i) => ({ ID: 'AT' + i, Month: new Date().toISOString().slice(0, 7), Agent: a, 'Weekly Revenue': String(r), 'Weekly Units': String(u), 'Weekly Calls': String(c) }));
+  if (!db.AgentTargets || (db.AgentTargets[0] && !('Monthly Revenue' in db.AgentTargets[0]))) db.AgentTargets = [['Demo Agent', 'Karofi', 550000, 20, [110000, 128300, 128300, 110000, 73300]], ['Second Agent', 'Livotec', 310000, 15, [62000, 72300, 72300, 62000, 41300]]].map(([a, c, r, u, w], i) => ({ ID: 'AT' + i, Month: new Date().toISOString().slice(0, 7), Agent: a, Campaign: c, 'Monthly Revenue': String(r), 'Monthly Units': String(u), 'Week 1': String(w[0]), 'Week 2': String(w[1]), 'Week 3': String(w[2]), 'Week 4': String(w[3]), 'Week 5': String(w[4]), 'Calls per Day': '50' }));
   return db; } catch { return seed(); } };
 const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
 const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };

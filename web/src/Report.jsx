@@ -126,7 +126,11 @@ export default function Report({ schema, api, go }) {
     const rejected = (raw.Rejected || []).map((r) => ({ no: r['Order No'], date: r['Order Date'], customer: r.Customer, agent: r.Agent, team: r['Sales Team'] || '(no team)', status: 'Rejected', total: num(r.Total) }));
     const targets = (raw.Targets || []).map((r) => ({ month: String(r.Month).slice(0, 7), team: r['Sales Team'], target: num(r.Target) }));
     const calls = (raw.Calls || []).map((r) => ({ date: r.Date, agent: r.Agent, outbound: num(r.Outbound), answered: num(r.Answered), inbound: num(r.Inbound), talk: num(r['Talk Minutes']) }));
-    const agentTargets = (raw.AgentTargets || []).map((r) => ({ month: String(r.Month).slice(0, 7), agent: r.Agent, rev: num(r['Weekly Revenue']), units: num(r['Weekly Units']), calls: num(r['Weekly Calls']) }));
+    const agentTargets = (raw.AgentTargets || []).map((r) => ({
+      month: String(r.Month).slice(0, 7), agent: r.Agent, campaign: r.Campaign || '',
+      rev: num(r['Monthly Revenue']), units: num(r['Monthly Units']), perDay: r['Calls per Day'] === '' || r['Calls per Day'] == null ? 50 : num(r['Calls per Day']),
+      weeks: [1, 2, 3, 4, 5, 6].map((i) => num(r['Week ' + i])),
+    }));
     const months = [...new Set(sales.map((s) => ymOf(s.date)).filter(Boolean))].sort();
     return { sales, lines, rejected, targets, calls, agentTargets, months };
   }, [raw]);
@@ -520,24 +524,24 @@ const scoreColor = (actual, target) => {
   return r >= 1 ? 'rgba(63, 191, 110, .55)' : r >= 0.75 ? 'rgba(160, 200, 80, .45)' : r >= 0.5 ? 'rgba(230, 190, 60, .45)' : r >= 0.25 ? 'rgba(240, 140, 60, .45)' : 'rgba(229, 72, 77, .5)';
 };
 
-function ScoreTable({ title, sub, rows, fmt, total }) {
+function ScoreTable({ title, sub, rows, fmt, total, camp }) {
   return (
     <div className="card table-wrap score">
       <table>
         <thead>
-          <tr><th rowSpan={2} className="score-name">Salesperson</th><th colSpan={3} className="score-title">{title}</th></tr>
+          <tr><th rowSpan={2} className="score-name">Salesperson</th>{camp && <th rowSpan={2} className="score-name">Campaign</th>}<th colSpan={3} className="score-title">{title}</th></tr>
           <tr><th className="num">Target</th><th className="num">Actual</th><th className="num">Variance</th></tr>
-          <tr className="score-sub"><th /><th colSpan={3}>{sub}</th></tr>
+          <tr className="score-sub"><th colSpan={camp ? 2 : 1} /><th colSpan={3}>{sub}</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.agent}><td>{r.agent}</td><td className="num">{r.t ? fmt(r.t) : '—'}</td>
+            <tr key={r.agent}><td>{r.agent}</td>{camp && <td className="muted">{r.campaign}</td>}<td className="num">{r.t ? fmt(r.t) : '—'}</td>
               <td className="num score-actual" style={{ background: scoreColor(r.a, r.t) }}>{r.a ? fmt(r.a) : ''}</td>
               <td className={'num ' + (r.a - r.t < 0 ? 'neg' : 'pos')}>{r.t || r.a ? (r.a - r.t < 0 ? '- ' : '') + fmt(Math.abs(r.a - r.t)) : ''}</td></tr>
           ))}
-          {!rows.length && <tr><td colSpan={4} className="empty">No agents yet.</td></tr>}
+          {!rows.length && <tr><td colSpan={camp ? 5 : 4} className="empty">No agents yet.</td></tr>}
           {rows.length > 0 && (
-            <tr className="total-row"><td>Grand Total</td><td className="num">{fmt(total.t)}</td><td className="num">{fmt(total.a)}</td><td className="num">{(total.a - total.t < 0 ? '- ' : '') + fmt(Math.abs(total.a - total.t))}</td></tr>
+            <tr className="total-row"><td colSpan={camp ? 2 : 1}>Grand Total</td><td className="num">{fmt(total.t)}</td><td className="num">{fmt(total.a)}</td><td className="num">{(total.a - total.t < 0 ? '- ' : '') + fmt(Math.abs(total.a - total.t))}</td></tr>
           )}
         </tbody>
       </table>
@@ -552,8 +556,11 @@ function Scorecard({ data, today, monthOpts, isAdmin, go }) {
   const [wk, setWk] = useState(curIdx >= 0 ? String(curIdx) : 'all');
   const w = wk === 'all' || !weeks[+wk] ? null : weeks[+wk];
   const start = w ? w.start : month + '-01', end = w ? w.end : monthEnd(month);
-  const nWeeks = w ? 1 : weeks.length;
-  const label = w ? 'Week ' + (+wk + 1) + ' (' + rangeLabel(w.start, w.end).replace(/ \d{4}$/, '') + ')' : monthLabel(month) + ' (' + weeks.length + ' weeks)';
+  const wIdx = w ? +wk : -1;
+  // working days (Mon-Sat) in the period, for the calls target
+  let workDays = 0;
+  for (let d = start; d <= end; d = addDays(d, 1)) { const [yy, mm, dd] = parse(d); if (new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay() !== 0) workDays++; }
+  const label = w ? 'Week ' + (+wk + 1) + ' (' + rangeLabel(w.start, w.end).replace(/ \d{4}$/, '') + ')' : monthLabel(month);
 
   const T = data.agentTargets.filter((t) => t.month === month);
   const S = data.sales.filter((s) => inRange(s.date, start, end));
@@ -562,13 +569,24 @@ function Scorecard({ data, today, monthOpts, isAdmin, go }) {
   const sBy = groupBy(S, (x) => x.agent), cBy = groupBy(C, (x) => x.agent);
   const agents = [...new Set([...T.map((t) => t.agent), ...Object.keys(sBy), ...Object.keys(cBy)])]
     .sort((a, b) => (tBy[b] ? 1 : 0) - (tBy[a] ? 1 : 0) || sum(sBy[b] || [], (x) => x.total) - sum(sBy[a] || [], (x) => x.total));
-  const build = (tKey, actual) => {
-    const rows = agents.map((a) => ({ agent: a, t: (tBy[a] ? tBy[a][tKey] : 0) * nWeeks, a: actual(a) }));
+  // Targets for the chosen week or the whole month
+  const target = (t, key) => {
+    if (!t) return 0;
+    if (key === 'calls') return t.perDay * workDays;
+    const wRev = wIdx < 0 ? t.rev : t.weeks[wIdx] || 0;
+    if (key === 'rev') return wRev;
+    if (wIdx < 0) return t.units;
+    return t.rev ? Math.round((t.units * wRev) / t.rev) : 0; // units follow the week's share of revenue
+  };
+  const build = (key, actual) => {
+    const rows = agents.map((a) => ({ agent: a, campaign: tBy[a] ? tBy[a].campaign : '', t: target(tBy[a], key), a: actual(a) }));
     return { rows, total: { t: sum(rows, (r) => r.t), a: sum(rows, (r) => r.a) } };
   };
   const rev = build('rev', (a) => sum(sBy[a] || [], (x) => x.total));
   const units = build('units', (a) => (sBy[a] || []).length);
   const calls = build('calls', (a) => sum(cBy[a] || [], (x) => x.outbound));
+  const aspRows = agents.map((a, i) => ({ agent: a, campaign: rev.rows[i].campaign, t: units.rows[i].t ? rev.rows[i].t / units.rows[i].t : 0, a: units.rows[i].a ? rev.rows[i].a / units.rows[i].a : 0 }));
+  const asp = { rows: aspRows, total: { t: units.total.t ? rev.total.t / units.total.t : 0, a: units.total.a ? rev.total.a / units.total.a : 0 } };
   const pesoC = (v) => '₱' + num(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const int = (v) => Math.round(num(v)).toLocaleString();
 
@@ -581,15 +599,16 @@ function Scorecard({ data, today, monthOpts, isAdmin, go }) {
           <button className={wk === 'all' ? 'on' : ''} onClick={() => setWk('all')}>Whole month</button>
         </div>
       </div>
-      <p className="muted small">Weekly targets are set per agent for each month{w ? '' : ', and multiplied by the number of weeks for the whole month'}. Revenue counts Waiting Release + Sales Order orders by the day they were created; Units is the number of those orders; Calls are outbound calls in Pancake.</p>
+      <p className="muted small">Targets come from the Agent Targets page. Revenue counts Waiting Release + Sales Order orders (units and filters) by the day they were created. Units is the number of those orders; a week's units target follows that week's share of the monthly revenue. Calls are outbound calls in Pancake, with a target of {tBy[agents[0]] ? tBy[agents[0]].perDay : 50} a day for {workDays} working days (Mon–Sat){w ? '' : ' this month'}. ASP = revenue ÷ units.</p>
       {!T.length && (
         <div className="card pad empty-targets">No weekly targets for {monthLabel(month)} yet.{isAdmin ? <button className="btn-ghost" onClick={() => go('AgentTargets')}>Add agent targets</button> : ' Your admin can add them.'}</div>
       )}
       {!data.calls.length && <div className="card pad empty-targets">No calls loaded yet. {isAdmin ? 'Use the Send Pancake calls button on the Calls tab.' : 'Your admin can load them from Pancake.'}</div>}
       <div className="score-grid">
-        <ScoreTable title="REVENUE" sub={label} rows={rev.rows} total={rev.total} fmt={pesoC} />
+        <ScoreTable title="REVENUE" sub={label} rows={rev.rows} total={rev.total} fmt={pesoC} camp />
         <ScoreTable title="UNITS" sub={label} rows={units.rows} total={units.total} fmt={int} />
         <ScoreTable title="CALLS" sub={label} rows={calls.rows} total={calls.total} fmt={int} />
+        <ScoreTable title="ASP (AVERAGE SALE PER UNIT)" sub={label} rows={asp.rows} total={asp.total} fmt={pesoC} />
       </div>
     </>
   );
