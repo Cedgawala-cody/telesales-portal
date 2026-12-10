@@ -90,6 +90,54 @@ const TABLES = {
       { key: 'Total', type: 'number', format: 'peso' },
       { key: 'Updated At', type: 'updated' }
     ]
+  },
+  // Product lines of the sales orders (for the Sales Report's Products and Units views)
+  Lines: {
+    label: 'Sales Lines',
+    ownerField: 'Agent',
+    readOnly: true,
+    hidden: true,       // not shown in the menu; used by the Sales Report
+    columns: [
+      { key: 'ID', type: 'id' },
+      { key: 'Order No', type: 'text' },
+      { key: 'Order Date', type: 'date' },
+      { key: 'Month', type: 'text' },
+      { key: 'Agent', type: 'agent' },
+      { key: 'Sales Team', type: 'text' },
+      { key: 'Product', type: 'text' },
+      { key: 'Category', type: 'text' },
+      { key: 'Quantity', type: 'number' },
+      { key: 'Revenue', type: 'number', format: 'peso' }
+    ]
+  },
+  // Quotations with a "rejected" note in the Odoo log
+  Rejected: {
+    label: 'Rejected Quotations',
+    ownerField: 'Agent',
+    readOnly: true,
+    hidden: true,
+    columns: [
+      { key: 'ID', type: 'id' },
+      { key: 'Order No', type: 'text' },
+      { key: 'Order Date', type: 'date' },
+      { key: 'Month', type: 'text' },
+      { key: 'Customer', type: 'text' },
+      { key: 'Agent', type: 'agent' },
+      { key: 'Sales Team', type: 'text' },
+      { key: 'Total', type: 'number', format: 'peso' }
+    ]
+  },
+  // Monthly sales targets per sales team (admins edit these on the Targets page)
+  Targets: {
+    label: 'Targets',
+    adminOnly: true,
+    columns: [
+      { key: 'ID', type: 'id' },
+      { key: 'Month', type: 'text', required: true, label: 'Month (YYYY-MM)' },
+      { key: 'Sales Team', type: 'text', required: true },
+      { key: 'Target', type: 'number', format: 'peso', required: true },
+      { key: 'Updated At', type: 'updated' }
+    ]
   }
 };
 
@@ -149,7 +197,7 @@ function route_(req) {
       return syncOdooSales();
     case 'importSales':
       if (user.role !== 'admin') throw new Error('Admins only');
-      return importSales_(p.rows, p.fileName);
+      return importSales_(p.rows, p.fileName, p.lines, p.rejected);
     default: throw new Error('Unknown action');
   }
 }
@@ -208,6 +256,7 @@ function schema_(user) {
       label: TABLES[k].label || k,
       ownerField: TABLES[k].ownerField || null,
       canWrite: !TABLES[k].readOnly && (isAdmin || !TABLES[k].adminWrite),
+      hidden: !!TABLES[k].hidden,
       columns: TABLES[k].columns.map(c => ({
         key: c.key, label: c.label || c.key, type: c.type,
         options: c.options || null, required: !!c.required,
@@ -614,13 +663,14 @@ function installDailyOdooSync() {
  * Telesales-channel orders, and sends the rows here. They replace the
  * Sales tab completely.
  * ===================================================================== */
-function importSales_(rows, fileName) {
+function importSales_(rows, fileName, lines, rejected) {
   if (!Array.isArray(rows)) throw new Error('No rows received');
   if (rows.length > 20000) throw new Error('Too many rows (max 20,000)');
   const byOdooName = {};
   readRows_('Agents').forEach(r => {
     if (r.Role === 'agent' || r['Odoo Name']) byOdooName[String(r['Odoo Name'] || r.Name).trim().toLowerCase()] = r.Name;
   });
+  const agentOf = name => { const sp = String(name || '').trim(); return byOdooName[sp.toLowerCase()] || sp || '(no salesperson)'; };
   const stamp = now_();
   const seen = {};
   const out = [];
@@ -629,11 +679,10 @@ function importSales_(rows, fileName) {
     if (!no || seen[no]) return;
     seen[no] = true;
     const date = String(r.date || '').slice(0, 10);
-    const sp = String(r.salesperson || '').trim();
     out.push({
       ID: no, 'Order No': no, 'Order Date': date, Month: date.slice(0, 7),
       Customer: String(r.customer || ''), Products: String(r.products || ''),
-      Agent: byOdooName[sp.toLowerCase()] || sp || '(no salesperson)',
+      Agent: agentOf(r.salesperson),
       Channel: String(r.channel || ''), 'Sales Team': String(r.team || ''),
       'Order Status': String(r.status || ''),
       Untaxed: String(Number(r.untaxed) || 0), Total: String(Number(r.total) || 0),
@@ -641,14 +690,40 @@ function importSales_(rows, fileName) {
     });
   });
   out.sort((a, b) => String(b['Order Date']).localeCompare(String(a['Order Date'])));
+
+  // product lines and rejected quotations come only from the Odoo bookmark; an Excel upload clears them
+  const lineOut = (Array.isArray(lines) ? lines : []).map((l, i) => {
+    const date = String(l.date || '').slice(0, 10);
+    return {
+      ID: String(l.orderNo || '') + '-' + (i + 1), 'Order No': String(l.orderNo || ''), 'Order Date': date, Month: date.slice(0, 7),
+      Agent: agentOf(l.salesperson), 'Sales Team': String(l.team || ''), Product: String(l.product || ''),
+      Category: String(l.category || ''), Quantity: String(Number(l.qty) || 0), Revenue: String(Number(l.revenue) || 0)
+    };
+  });
+  const rejOut = (Array.isArray(rejected) ? rejected : []).map(r => {
+    const date = String(r.date || '').slice(0, 10);
+    return {
+      ID: String(r.orderNo || ''), 'Order No': String(r.orderNo || ''), 'Order Date': date, Month: date.slice(0, 7),
+      Customer: String(r.customer || ''), Agent: agentOf(r.salesperson), 'Sales Team': String(r.team || ''),
+      Total: String(Number(r.total) || 0)
+    };
+  });
+
   withLock_(() => {
-    const sh = ensureSheet_('Sales');
-    const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
-    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
-    if (out.length) sh.getRange(2, 1, out.length, headers.length).setValues(out.map(r => headers.map(h => r[h] == null ? '' : r[h])));
+    writeAll_('Sales', out);
+    writeAll_('Lines', lineOut);
+    writeAll_('Rejected', rejOut);
   });
   const props = PropertiesService.getScriptProperties();
-  props.setProperty('ODOO_LAST_SYNC', stamp + (fileName ? ' (upload: ' + String(fileName).slice(0, 60) + ')' : ' (upload)'));
+  props.setProperty('ODOO_LAST_SYNC', stamp + (fileName ? ' (' + String(fileName).slice(0, 60) + ')' : ' (upload)'));
   props.deleteProperty('ODOO_LAST_ERROR');
-  return { count: out.length, lastSync: stamp };
+  return { count: out.length, lines: lineOut.length, rejected: rejOut.length, lastSync: stamp };
+}
+
+/** Replaces all data rows of a tab with the given objects (keys = header names). */
+function writeAll_(name, objs) {
+  const sh = ensureSheet_(name);
+  const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+  if (objs.length) sh.getRange(2, 1, objs.length, headers.length).setValues(objs.map(r => headers.map(h => r[h] == null ? '' : r[h])));
 }
