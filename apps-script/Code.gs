@@ -146,7 +146,10 @@ const TABLES = {
       { key: 'Talk Minutes', type: 'number' }
     ]
   },
-  // Weekly targets per agent, set per month (used by the Sales Report's Weekly Scorecard)
+  // Targets per agent per month (used by the Sales Report's Weekly Scorecard).
+  // Week 1-5 = revenue target of each week (Mon-Sun weeks; Week 1 starts on the 1st).
+  // Weekly units = Monthly Units x that week's share of Monthly Revenue.
+  // Calls target = Calls per Day x working days (Mon-Sat) in the period: 50/day = 300 per full week.
   AgentTargets: {
     label: 'Agent Targets',
     adminOnly: true,
@@ -154,9 +157,15 @@ const TABLES = {
       { key: 'ID', type: 'id' },
       { key: 'Month', type: 'text', required: true, label: 'Month (YYYY-MM)' },
       { key: 'Agent', type: 'agent', required: true },
-      { key: 'Weekly Revenue', type: 'number', format: 'peso', required: true },
-      { key: 'Weekly Units', type: 'number', required: true, label: 'Weekly Units (orders)' },
-      { key: 'Weekly Calls', type: 'number', required: true },
+      { key: 'Campaign', type: 'select', options: ['Karofi', 'Livotec'] },
+      { key: 'Monthly Revenue', type: 'number', format: 'peso', required: true },
+      { key: 'Monthly Units', type: 'number', required: true },
+      { key: 'Week 1', type: 'number', format: 'peso', label: 'Week 1 Revenue' },
+      { key: 'Week 2', type: 'number', format: 'peso', label: 'Week 2 Revenue' },
+      { key: 'Week 3', type: 'number', format: 'peso', label: 'Week 3 Revenue' },
+      { key: 'Week 4', type: 'number', format: 'peso', label: 'Week 4 Revenue' },
+      { key: 'Week 5', type: 'number', format: 'peso', label: 'Week 5 Revenue' },
+      { key: 'Calls per Day', type: 'number', label: 'Calls per Day (Mon-Sat)' },
       { key: 'Updated At', type: 'updated' }
     ]
   },
