@@ -195,6 +195,7 @@ function route_(req) {
     case 'syncOdoo':
       if (user.role !== 'admin') throw new Error('Admins only');
       return syncOdooSales();
+    case 'reportData': return reportData_();
     case 'importSales':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importSales_(p.rows, p.fileName, p.lines, p.rejected);
@@ -718,6 +719,16 @@ function importSales_(rows, fileName, lines, rejected) {
   props.setProperty('ODOO_LAST_SYNC', stamp + (fileName ? ' (' + String(fileName).slice(0, 60) + ')' : ' (upload)'));
   props.deleteProperty('ODOO_LAST_ERROR');
   return { count: out.length, lines: lineOut.length, rejected: rejOut.length, lastSync: stamp };
+}
+
+/** Sales Report data for the whole Telesales team. Every logged-in user (admin or agent) can read it. */
+function reportData_() {
+  const out = {};
+  ['Sales', 'Lines', 'Rejected', 'Targets'].forEach(n => {
+    const t = TABLES[n];
+    out[n] = readRows_(n).map(r => publicRow_(t, r));
+  });
+  return out;
 }
 
 /** Replaces all data rows of a tab with the given objects (keys = header names). */
