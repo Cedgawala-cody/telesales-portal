@@ -110,6 +110,7 @@ function run(action, p, token) {
   };
   switch (action) {
     case 'logout': return true;
+    case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
     case 'schema':
       return {
         user, agents: admin ? db.Agents.filter((x) => x.Status === 'Active').map((x) => x.Name) : [user.name],

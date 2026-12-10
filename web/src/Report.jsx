@@ -107,7 +107,6 @@ function BarChart({ bars, series, fmt = short, height = 260 }) {
 export default function Report({ schema, api, go }) {
   const { user } = schema;
   const isAdmin = user.role === 'admin';
-  const has = (n) => schema.tables.some((t) => t.name === n);
   const [raw, setRaw] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('overview');
@@ -115,13 +114,10 @@ export default function Report({ schema, api, go }) {
   const today = todayStr();
   const [fromM, setFromM] = useState(ymOf(today));
   const [toM, setToM] = useState(ymOf(today));
+  const [who, setWho] = useState(''); // '' = whole team, otherwise one agent's name
 
-  useEffect(() => {
-    const names = ['Sales', 'Lines', 'Rejected', 'Targets'].filter(has);
-    Promise.all(names.map((n) => api('list', { table: n })))
-      .then((res) => setRaw(Object.fromEntries(names.map((n, i) => [n, res[i]]))))
-      .catch((e) => setError(e.message));
-  }, []);
+  // the whole team's data, for admins and agents alike
+  useEffect(() => { api('reportData').then(setRaw).catch((e) => setError(e.message)); }, []);
 
   const data = useMemo(() => {
     if (!raw) return null;
@@ -133,14 +129,23 @@ export default function Report({ schema, api, go }) {
     return { sales, lines, rejected, targets, months };
   }, [raw]);
 
+  const agentNames = useMemo(() => (data ? [...new Set(data.sales.map((s) => s.agent).filter(Boolean))].sort() : []), [data]);
+  // the same report for one agent only: keep that agent's orders, lines and rejected quotations
+  const view = useMemo(() => {
+    if (!data || !who) return data;
+    const mine = (x) => x.agent === who;
+    return { ...data, sales: data.sales.filter(mine), lines: data.lines.filter(mine), rejected: data.rejected.filter(mine), agent: who };
+  }, [data, who]);
+
   const P = useMemo(() => makePeriod(kind, fromM, toM <= fromM ? fromM : toM), [kind, fromM, toM]);
 
   if (error) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="error">{error}</div></>;
   if (!data) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="card pad loading">Loading sales…</div></>;
 
   const monthOpts = data.months.length ? monthsBetween(data.months[0], ymOf(today)) : [ymOf(today)];
-  const tabs = [['overview', 'Overview'], ['teams', 'Teams'], ...(isAdmin && has('Targets') ? [['targets', 'Targets']] : []), ['agents', isAdmin ? 'Agents' : 'My sales'], ['products', 'Products'], ['trends', 'Trends']];
-  const ctx = { data, P, isAdmin, go, today, monthOpts };
+  const tabs = [['overview', 'Overview'], ['teams', 'Teams'], ['targets', 'Targets'], ['agents', 'Agents'], ['products', 'Products'], ['trends', 'Trends']];
+  const ctx = { data: view, P, isAdmin, go, today, monthOpts };
+  const scope = who ? who : 'Telesales';
 
   return (
     <div className="report">
@@ -157,12 +162,18 @@ export default function Report({ schema, api, go }) {
           <label>From <select value={fromM} onChange={(e) => setFromM(e.target.value)}>{monthOpts.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
           <label>to <select value={toM < fromM ? fromM : toM} onChange={(e) => setToM(e.target.value)}>{monthOpts.filter((m) => m >= fromM).map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
         </>)}
+        <label>View
+          <select value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">Whole team</option>
+            {agentNames.map((a) => <option key={a} value={a}>{a}{a === user.name ? ' (you)' : ''}</option>)}
+          </select>
+        </label>
         <span className="muted small">Odoo data updated: <b>{schema.odoo?.lastSync || 'never'}</b></span>
       </div>
       <nav className="report-tabs no-print">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
-      {tab !== 'trends' && <p className="period-line">Telesales · {rangeLabel(P.start, P.end)}, compared with {rangeLabel(P.cStart, P.cEnd)}</p>}
+      {tab !== 'trends' && <p className="period-line">{scope} · {rangeLabel(P.start, P.end)}, compared with {rangeLabel(P.cStart, P.cEnd)}</p>}
       {tab === 'overview' && <Overview {...ctx} />}
       {tab === 'teams' && <Teams {...ctx} />}
       {tab === 'targets' && <Targets {...ctx} />}
@@ -299,7 +310,8 @@ function Teams({ data, P }) {
 }
 
 /* ---------------- Targets ---------------- */
-function Targets({ data, P, go }) {
+function Targets({ data, P, go, isAdmin }) {
+  if (data.agent) return <div className="card pad empty-targets">Targets are set for the whole sales team, not per agent. Switch <b>View</b> to <b>Whole team</b> to see sales against target.</div>;
   const months = P.months;
   const T = data.targets.filter((t) => months.includes(t.month));
   const S = data.sales.filter((s) => inRange(s.date, P.start, P.end));
@@ -320,7 +332,7 @@ function Targets({ data, P, go }) {
       <SectionTitle>Sales against target, {months.length === 1 ? monthLabel(months[0]) : monthLabel(months[0]) + ' – ' + monthLabel(months[months.length - 1])}</SectionTitle>
       <p className="muted small">Targets are monthly; choosing several months adds their targets together. Sales are counted from {rangeLabel(P.start, P.end)}{months.length === 1 ? ', day ' + endDay + ' of ' + dim(ey, em) : ''}.</p>
       {!T.length && (
-        <div className="card pad empty-targets">No targets set for {months.map(monthLabel).join(', ')} yet. <button className="btn-ghost" onClick={() => go('Targets')}>Add targets</button></div>
+        <div className="card pad empty-targets">No targets set for {months.map(monthLabel).join(', ')} yet.{isAdmin ? <button className="btn-ghost" onClick={() => go('Targets')}>Add targets</button> : ' Your admin can add them.'}</div>
       )}
       <div className="card table-wrap">
         <table>
@@ -355,7 +367,7 @@ function Agents({ data, P, isAdmin, monthOpts }) {
 
   return (
     <>
-      <SectionTitle>Revenue by {isAdmin ? 'agent' : 'month'}</SectionTitle>
+      <SectionTitle>Revenue by agent</SectionTitle>
       <p className="muted small">An agent is the Salesperson on the Odoo order.</p>
       <div className="card table-wrap">
         <table>
