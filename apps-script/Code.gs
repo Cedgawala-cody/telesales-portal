@@ -238,6 +238,7 @@ function route_(req) {
       if (user.role !== 'admin') throw new Error('Admins only');
       return syncOdooSales();
     case 'reportData': return reportData_();
+    case 'filterLeads': return filterLeads_(user);
     case 'importCalls':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importCalls_(p.calls);
@@ -832,4 +833,60 @@ function importCalls_(calls) {
   PropertiesService.getScriptProperties().setProperty('CALLS_LAST_SYNC', stamp);
   const unmatched = [...new Set(out.filter(r => r.Agent === r['Pancake Name'] && !names[r.Agent]).map(r => r.Agent))];
   return { count: out.length, unmatched: unmatched, lastSync: stamp };
+}
+
+/* =====================================================================
+ * FILTER LEADS DASHBOARD (reads the "FILTER LEADS" Google Sheet, Data tab)
+ * Everyone sees the team totals; agents see names and numbers of their own
+ * leads only, admins see every lead. Nothing in that sheet is changed.
+ * ===================================================================== */
+const FILTER_LEADS_ID = '1LqDJj9GXvAdxgJF78iWvnsSTotMuy-DKDUiOZ3ljRa8';
+
+/** True when two people's names look like the same person:
+ *  same last name and first names that start alike ("Vannessa"/"Vanessa"),
+ *  or every word of the shorter name is in the longer one ("Princess Em"/"Em Princess Ferrer"). */
+function samePerson_(a, b) {
+  const w = n => String(n || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const x = w(a), y = w(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(' ') === y.join(' ')) return true;
+  const [s1, l1] = x.length <= y.length ? [x, y] : [y, x];
+  if (s1.length >= 2 && s1.every(t => l1.indexOf(t) >= 0)) return true;
+  return x[x.length - 1] === y[y.length - 1] && x[0].slice(0, 3) === y[0].slice(0, 3);
+}
+
+function filterLeads_(user) {
+  const sh = SpreadsheetApp.openById(FILTER_LEADS_ID).getSheetByName('Data');
+  if (!sh) throw new Error('The FILTER LEADS sheet has no "Data" tab');
+  const v = sh.getDataRange().getDisplayValues();
+  const H = v[0].map(h => String(h).trim().toUpperCase());
+  const col = (name, fallback) => { const i = H.indexOf(name); return i >= 0 ? i : fallback; };
+  const c = {
+    rep: col('SALES REPAGE', 1), so: col('SO / INSTALLATION DATE', 2), age: 3, name: col('CUSTOMER NAME', 4), phone: col('CONTACT NUMBER', 5),
+    total: col('TOTAL', 21), remarks: col('SERVICE REMARKS', 25), installed: col('LAST INSTALLED', 26),
+    times: col('TIMES MAINTAINED', 27), maintained: col('LAST MAINTAINED', 29)
+  };
+  const callCols = [];
+  H.forEach((h, i) => { if (/^CALL #\d/.test(h)) callCols.push(i); });
+  const isAdmin = user.role === 'admin';
+  const me = readRows_('Agents').find(a => a.ID === user.id) || {};
+  const mine = {};
+  const isMine = rep => {
+    if (!(rep in mine)) mine[rep] = [user.name, me['Odoo Name']].some(n => n && samePerson_(n, rep));
+    return mine[rep];
+  };
+  const rows = [];
+  for (let r = 1; r < v.length; r++) {
+    const x = v[r];
+    if (!x[c.rep] && !x[c.name]) continue;
+    const rep = String(x[c.rep]).trim();
+    const show = isAdmin || isMine(rep);
+    const calls = [];
+    callCols.forEach(i => { calls.push(String(x[i] || '').trim(), i > 0 ? String(x[i - 1] || '').trim() : ''); });
+    rows.push([
+      rep, x[c.so], x[c.age], show ? x[c.name] : '', show ? x[c.phone] : '',
+      calls, x[c.total], show ? x[c.remarks] : '', x[c.installed], x[c.times], x[c.maintained], show ? 1 : 0, r + 1
+    ]);
+  }
+  return { rows: rows, readAt: now_(), sheetUrl: isAdmin ? 'https://docs.google.com/spreadsheets/d/' + FILTER_LEADS_ID + '/edit' : '' };
 }
