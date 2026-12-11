@@ -130,6 +130,19 @@ function run(action, p, token) {
   switch (action) {
     case 'logout': return true;
     case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets', 'Calls', 'AgentTargets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
+    case 'filterLeads': {
+      const reps = ['Demo Agent', 'Second Agent', 'Third Agent'];
+      const sts = ['Less than 6Months', 'Less than 6Months', 'Uncontacted', '', 'Callback', 'Already Purchased', 'Taking Care', 'Not Needed', 'For Service', 'Purchased', 'Wrong Number'];
+      const rows = [];
+      for (let i = 0; i < 240; i++) {
+        const rep = reps[i % 3]; const s1 = sts[(i * 7) % sts.length]; const s2 = i % 9 === 0 && s1 === 'Uncontacted' ? 'Callback' : '';
+        const mine = admin || rep === user.name;
+        rows.push([rep, '2026-11-' + String(1 + (i % 28)).padStart(2, '0') + ' 10:00:00', i % 2 ? 'LESS THAN 6months' : 'MORE THAN 6months', mine ? 'Customer ' + (i + 1) : '', mine ? '+63 917 000 ' + String(1000 + i) : '',
+          [s1, s1 ? '2026-12-0' + (1 + (i % 9)) + ' 10:00:00' : '', s2, s2 ? '2026-12-09 14:00:00' : '', '', '', '', '', '', '', '', ''],
+          s1 === 'Purchased' ? '₱' + (1897 + i * 10).toLocaleString() + '.00' : '', mine && i % 13 === 0 ? 'Asked for a quotation' : '', '11 Nov 2026', '0', '', mine ? 1 : 0, i + 2]);
+      }
+      return { rows, readAt: now(), sheetUrl: admin ? 'https://docs.google.com/spreadsheets/' : '' };
+    }
     case 'importCalls': {
       if (!admin) throw new Error('Admins only');
       db.Calls = p.calls.map((c) => ({ ID: c.date + c.name, Date: c.date, Month: c.date.slice(0, 7), Agent: c.name, 'Pancake Name': c.name, Outbound: String(c.outbound), Answered: String(c.answered), Inbound: String(c.inbound || 0), 'Talk Minutes': String(c.talkMin || 0) }));
