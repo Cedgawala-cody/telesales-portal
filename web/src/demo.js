@@ -130,6 +130,7 @@ function run(action, p, token) {
   switch (action) {
     case 'logout': return true;
     case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets', 'Calls', 'AgentTargets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
+    case 'syncStatus': return { lastSync: localStorage.getItem('tsp_demo_sync') || '', callsLastSync: localStorage.getItem('tsp_demo_calls') || '' };
     case 'filterLeads': {
       const reps = ['Demo Agent', 'Second Agent', 'Third Agent'];
       const sts = ['Less than 6Months', 'Less than 6Months', 'Uncontacted', '', 'Callback', 'Already Purchased', 'Taking Care', 'Not Needed', 'For Service', 'Purchased', 'Wrong Number'];

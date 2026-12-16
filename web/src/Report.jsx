@@ -117,7 +117,22 @@ export default function Report({ schema, api, go }) {
   const [who, setWho] = useState(''); // '' = whole team, otherwise one agent's name
 
   // the whole team's data, for admins and agents alike
+  const [synced, setSynced] = useState(schema.odoo?.lastSync || '');
   useEffect(() => { api('reportData').then(setRaw).catch((e) => setError(e.message)); }, []);
+  // Odoo is checked every 5 minutes on the server; this page reloads itself when new sales were pulled
+  useEffect(() => {
+    let last = schema.odoo?.lastSync || '', lastCalls = schema.odoo?.callsLastSync || '';
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      api('syncStatus').then((s) => {
+        if (s.lastSync !== last || s.callsLastSync !== lastCalls) {
+          last = s.lastSync; lastCalls = s.callsLastSync; setSynced(s.lastSync);
+          api('reportData').then(setRaw).catch(() => {});
+        }
+      }).catch(() => {});
+    }, 60000);
+    return () => clearInterval(t);
+  }, []);
 
   const data = useMemo(() => {
     if (!raw) return null;
@@ -174,7 +189,7 @@ export default function Report({ schema, api, go }) {
             {agentNames.map((a) => <option key={a} value={a}>{a}{a === user.name ? ' (you)' : ''}</option>)}
           </select>
         </label>
-        <span className="muted small">Odoo data updated: <b>{schema.odoo?.lastSync || 'never'}</b></span>
+        <span className="muted small">Odoo data updated: <b>{synced || 'never'}</b>{schema.odoo?.apiConfigured ? ' · refreshes by itself when new sales come in' : ''}</span>
       </div>
       <nav className="report-tabs no-print">
         {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}
