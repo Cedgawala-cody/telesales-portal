@@ -131,6 +131,13 @@ function run(action, p, token) {
     case 'logout': return true;
     case 'reportData': return Object.fromEntries(['Sales', 'Lines', 'Rejected', 'Targets', 'Calls', 'AgentTargets'].map((n) => [n, (db[n] || []).map((r) => strip(n, r))]));
     case 'syncStatus': return { lastSync: localStorage.getItem('tsp_demo_sync') || '', callsLastSync: localStorage.getItem('tsp_demo_calls') || '' };
+    case 'leadsIntake': return { rows: (db.FbLeads || []).map((r) => [r.page, r.created, admin ? r.name : '', admin ? r.phone : '', '', r.source, r.channel, r.stage, r.owner, '', 0]), sync: { Karofi: localStorage.getItem('tsp_demo_fb') || '', Livotec: '' } };
+    case 'importFbLeads': {
+      if (!admin) throw new Error('Admins only');
+      db.FbLeads = (db.FbLeads || []).filter((r) => r.page !== p.page).concat(p.rows.filter((r) => r.created >= '2026-11-01').map((r) => ({ page: p.page, created: r.created, name: r.name, phone: r.phone, source: r.source, channel: r.channel, stage: r.stage, owner: r.owner })));
+      save(db); localStorage.setItem('tsp_demo_fb', now());
+      return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
+    }
     case 'filterLeads': {
       const reps = ['Demo Agent', 'Second Agent', 'Third Agent'];
       const sts = ['Less than 6Months', 'Less than 6Months', 'Uncontacted', '', 'Callback', 'Already Purchased', 'Taking Care', 'Not Needed', 'For Service', 'Purchased', 'Wrong Number'];
