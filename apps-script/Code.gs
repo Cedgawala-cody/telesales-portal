@@ -36,6 +36,7 @@ const TABLES = {
       { key: 'Contact', type: 'text' },
       { key: 'Odoo Name', type: 'text', label: 'Odoo Salesperson Name' }, // blank = same as Name
       { key: 'Pancake Name', type: 'text', label: 'Pancake Name' },        // only if the name in Pancake call center differs
+      { key: 'Facebook Name', type: 'text', label: 'Facebook Name' },      // only if their name as lead Owner in Meta Leads Center differs
       { key: 'PinHash', type: 'secret', label: 'PIN' },
       { key: 'Updated At', type: 'updated' }
     ]
@@ -239,6 +240,10 @@ function route_(req) {
       return syncOdooSales();
     case 'reportData': return reportData_();
     case 'filterLeads': return filterLeads_(user);
+    case 'leadsIntake': return leadsIntake_(user);
+    case 'importFbLeads':
+      if (user.role !== 'admin') throw new Error('Admins only');
+      return importFbLeads_(p.page, p.rows, p.fileName);
     case 'syncStatus': {
       const sp = PropertiesService.getScriptProperties();
       return { lastSync: sp.getProperty('ODOO_LAST_SYNC') || '', callsLastSync: sp.getProperty('CALLS_LAST_SYNC') || '' };
@@ -855,4 +860,83 @@ function filterLeads_(user) {
     ]);
   }
   return { rows: rows, readAt: now_(), sheetUrl: isAdmin ? 'https://docs.google.com/spreadsheets/d/' + FILTER_LEADS_ID + '/edit' : '' };
+}
+
+/* =====================================================================
+ * LEADS INTAKE (Meta Leads Center CSV: Business Suite → Leads Center → Download leads)
+ * One upload per Facebook Page (Karofi / Livotec). Leads from this month and the
+ * last 3 months are kept; an upload replaces that Page's leads.
+ * Everyone sees the daily totals; agents see names and numbers of leads they own.
+ * ===================================================================== */
+const FB_LEADS_SHEET = 'FB Leads';
+const FB_LEADS_COLS = ['ID', 'Page', 'Created', 'Date', 'Month', 'Name', 'Phone', 'Email', 'Source', 'Channel', 'Stage', 'Owner', 'Labels'];
+
+function fbLeadsSheet_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(FB_LEADS_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(FB_LEADS_SHEET);
+    sh.getRange(1, 1, 1, FB_LEADS_COLS.length).setValues([FB_LEADS_COLS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:Z').setNumberFormat('@');
+  }
+  return sh;
+}
+
+function importFbLeads_(page, rows, fileName) {
+  page = String(page || '').trim();
+  if (['Karofi', 'Livotec'].indexOf(page) < 0) throw new Error('Choose the Page: Karofi or Livotec');
+  if (!Array.isArray(rows)) throw new Error('No leads received');
+  if (rows.length > 60000) throw new Error('Too many leads in one upload (max 60,000)');
+  const now = new Date();
+  const y = Number(Utilities.formatDate(now, TZ, 'yyyy')), m = Number(Utilities.formatDate(now, TZ, 'MM'));
+  const from = Utilities.formatDate(new Date(Date.UTC(y, m - 1 - 3, 1)), 'UTC', 'yyyy-MM-dd');
+  const seen = {};
+  const fresh = [];
+  rows.forEach(r => {
+    const created = String(r.created || '').slice(0, 16);
+    const date = created.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from) return;
+    const id = page.charAt(0) + '-' + created + '-' + String(r.name || '').slice(0, 40);
+    if (seen[id]) return;
+    seen[id] = true;
+    fresh.push([id, page, created, date, date.slice(0, 7), String(r.name || ''), String(r.phone || ''), String(r.email || ''),
+      String(r.source || ''), String(r.channel || ''), String(r.stage || ''), String(r.owner || ''), String(r.labels || '').slice(0, 300)]);
+  });
+  fresh.sort((a, b) => String(b[2]).localeCompare(String(a[2])));
+  withLock_(() => {
+    const sh = fbLeadsSheet_();
+    const last = sh.getLastRow();
+    const keep = last > 1 ? sh.getRange(2, 1, last - 1, FB_LEADS_COLS.length).getValues()
+      .filter(x => x[1] && x[1] !== page && String(x[3]) >= from) : [];
+    const all = keep.concat(fresh);
+    if (last > 1) sh.getRange(2, 1, last - 1, FB_LEADS_COLS.length).clearContent();
+    if (all.length) sh.getRange(2, 1, all.length, FB_LEADS_COLS.length).setValues(all);
+  });
+  const stamp = now_();
+  PropertiesService.getScriptProperties().setProperty('FBLEADS_SYNC_' + page.toUpperCase(),
+    stamp + (fileName ? ' (' + String(fileName).slice(0, 60) + ')' : ''));
+  return { count: fresh.length, from: from, lastSync: stamp };
+}
+
+function leadsIntake_(user) {
+  const isAdmin = user.role === 'admin';
+  const sh = fbLeadsSheet_();
+  const last = sh.getLastRow();
+  const v = last > 1 ? sh.getRange(2, 1, last - 1, FB_LEADS_COLS.length).getDisplayValues() : [];
+  const me = readRows_('Agents').find(a => a.ID === user.id) || {};
+  const names = [user.name, me['Odoo Name'], me['Facebook Name']].filter(Boolean);
+  const mine = {};
+  const isMine = owner => {
+    if (!(owner in mine)) mine[owner] = !!owner && names.some(n => samePerson_(n, owner) ||
+      String(n).trim().toLowerCase() === String(owner).trim().toLowerCase());
+    return mine[owner];
+  };
+  const rows = v.map(x => {
+    const show = isAdmin || isMine(x[11]);
+    // [page, created, name, phone, email, source, channel, stage, owner, labels, mine]
+    return [x[1], x[2], show ? x[5] : '', show ? x[6] : '', show ? x[7] : '', x[8], x[9], x[10], x[11], show ? x[12] : '', show && !isAdmin ? 1 : 0];
+  });
+  const sp = PropertiesService.getScriptProperties();
+  return { rows: rows, sync: { Karofi: sp.getProperty('FBLEADS_SYNC_KAROFI') || '', Livotec: sp.getProperty('FBLEADS_SYNC_LIVOTEC') || '' } };
 }
