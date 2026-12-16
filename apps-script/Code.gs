@@ -239,6 +239,10 @@ function route_(req) {
       return syncOdooSales();
     case 'reportData': return reportData_();
     case 'filterLeads': return filterLeads_(user);
+    case 'syncStatus': {
+      const sp = PropertiesService.getScriptProperties();
+      return { lastSync: sp.getProperty('ODOO_LAST_SYNC') || '', callsLastSync: sp.getProperty('CALLS_LAST_SYNC') || '' };
+    }
     case 'importCalls':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importCalls_(p.calls);
@@ -500,18 +504,15 @@ function json_(obj) {
 /* =====================================================================
  * ODOO SALES ORDER SYNC
  * ---------------------------------------------------------------------
- * Pulls sales orders for this month + the last 2 months from Odoo into
- * the "Sales" tab, matched to agents by the order's Salesperson.
+ * Pulls Telesales orders for this month + the last 3 months from Odoo into
+ * the Sales, Lines and Rejected tabs, matched to agents by Salesperson.
  *
  * One-time setup (Apps Script → ⚙ Project Settings → Script Properties):
  *   ODOO_LOGIN    your Odoo login email
  *   ODOO_API_KEY  your Odoo API key
  *   (optional) ODOO_URL       default https://g.karofi.com
  *   (optional) ODOO_DB        only if the sync asks for it
- *   (optional) ODOO_STATUSES  default "Waiting Release,Sales Order"
- *   (optional) ODOO_CHANNEL   default "Telesales" (only orders from this channel are pulled)
- *   (optional) ODOO_CHANNEL_FIELD  Odoo field name of the channel, if auto-detect picks the wrong one
- * Then run `testOdoo`, then `installDailyOdooSync`.
+ * Then run `testOdoo`, then `installAutoOdooSync` (checks Odoo every 5 minutes).
  * ===================================================================== */
 
 const TZ = 'Asia/Manila';
@@ -550,158 +551,123 @@ function odooKw_(a, model, method, args, kwargs) {
   return odooCall_('object', 'execute_kw', [a.db, a.uid, a.key, model, method, args || [], kwargs || {}]);
 }
 
-/** Finds the "Order Status" field and builds the filter for the wanted statuses. */
-function odooStatusFilter_(a) {
-  const p = PropertiesService.getScriptProperties();
-  const wanted = (p.getProperty('ODOO_STATUSES') || 'Waiting Release,Sales Order').split(',').map(s => s.trim()).filter(String);
-  const wantedLc = wanted.map(s => s.toLowerCase());
-  const fields = odooKw_(a, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'selection'] });
-  let name = p.getProperty('ODOO_STATUS_FIELD') ||
-    Object.keys(fields).find(k => String(fields[k].string).toLowerCase() === 'order status') || 'state';
-  const f = fields[name];
-  if (!f) throw new Error('Odoo field ' + name + ' not found on sales orders');
-  let labels = {}, domain;
-  if (f.type === 'selection') {
-    (f.selection || []).forEach(s => { labels[s[0]] = s[1]; });
-    const keys = (f.selection || []).filter(s => wantedLc.indexOf(String(s[1]).toLowerCase()) >= 0).map(s => s[0]);
-    if (!keys.length) throw new Error('None of "' + wanted.join(', ') + '" found in Odoo field "' + f.string +
-      '". Available: ' + (f.selection || []).map(s => s[1]).join(', ') + '. Set ODOO_STATUSES to match.');
-    domain = [name, 'in', keys];
-  } else if (f.type === 'many2one') {
-    domain = [name + '.name', 'in', wanted];
-  } else {
-    domain = [name, 'in', wanted];
-  }
-  return { field: name, type: f.type, labels: labels, domain: domain };
-}
+/* Auto-sync: same rules as the "Send to Telesales Portal" bookmark, so the report numbers match it.
+ * Telesales = Sales Region "PHI Telesales"; Waiting Release + Sales Order; dated by creation (Manila);
+ * this month + the last 3 months; product lines with category; rejected quotations. */
+const ODOO_REGION = 'PHI Telesales';
+const ODOO_STATUS_KEYS = ['waiting_release', 'sale'];
 
-/** Finds the sales channel field ("Channel"/"Sales Channel", else Sales Team) and filters to Telesales. */
-function odooChannelFilter_(a) {
-  const p = PropertiesService.getScriptProperties();
-  const want = (p.getProperty('ODOO_CHANNEL') || 'Telesales').trim();
-  const fields = odooKw_(a, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'selection'] });
-  const lbl = k => String(fields[k].string).toLowerCase();
-  let name = p.getProperty('ODOO_CHANNEL_FIELD') ||
-    Object.keys(fields).find(k => ['channel', 'sales channel', 'sale channel', 'order channel'].indexOf(lbl(k)) >= 0) ||
-    Object.keys(fields).find(k => /channel/.test(lbl(k)) && ['selection', 'many2one', 'char'].indexOf(fields[k].type) >= 0) ||
-    'team_id';
-  const f = fields[name];
-  if (!f) throw new Error('Odoo channel field ' + name + ' not found on sales orders');
-  let domain, labels = {};
-  if (f.type === 'selection') {
-    (f.selection || []).forEach(s => { labels[s[0]] = s[1]; });
-    const keys = (f.selection || []).filter(s => String(s[1]).toLowerCase().indexOf(want.toLowerCase()) >= 0).map(s => s[0]);
-    if (!keys.length) throw new Error('No "' + want + '" option in Odoo field "' + f.string + '". Options: ' +
-      (f.selection || []).map(s => s[1]).join(', ') + '. Set ODOO_CHANNEL to match.');
-    domain = [name, 'in', keys];
-  } else if (f.type === 'many2one') {
-    domain = [name + '.name', 'ilike', want];
-  } else {
-    domain = [name, 'ilike', want];
-  }
-  return { field: name, label: f.string, type: f.type, labels: labels, domain: domain };
+function odooWindowStart_() {
+  const now = new Date();
+  const y = Number(Utilities.formatDate(now, TZ, 'yyyy')), m = Number(Utilities.formatDate(now, TZ, 'MM'));
+  const startManila = new Date(Date.UTC(y, m - 1 - 3, 1));
+  return {
+    utc: Utilities.formatDate(new Date(startManila.getTime() - 8 * 3600 * 1000), 'UTC', 'yyyy-MM-dd HH:mm:ss'),
+    day: Utilities.formatDate(startManila, 'UTC', 'yyyy-MM-dd')
+  };
+}
+const odooDay_ = utc => Utilities.formatDate(new Date(String(utc).replace(' ', 'T') + 'Z'), TZ, 'yyyy-MM-dd');
+const odooName_ = s => String(s || '').replace(/\s*\(.*\)\s*$/, '').trim();
+
+/** Small fingerprint of the Telesales orders in Odoo; it changes whenever an order is added or edited. */
+function odooSignature_(a, start) {
+  const dom = [['create_date', '>=', start.utc], ['crm_team_region_id.name', '=', ODOO_REGION]];
+  const count = odooKw_(a, 'sale.order', 'search_count', [dom]);
+  const last = odooKw_(a, 'sale.order', 'search_read', [dom], { fields: ['write_date'], order: 'write_date desc', limit: 1 });
+  return count + '|' + (last.length ? last[0].write_date : '');
 }
 
 function syncOdooSales() {
   const props = PropertiesService.getScriptProperties();
   try {
     const a = odooAuth_();
-    const status = odooStatusFilter_(a);
-    const channel = odooChannelFilter_(a);
-
-    // agents and the Odoo salesperson name each one uses
-    const agents = readRows_('Agents').filter(r => r.Role === 'agent' || r['Odoo Name']);
-    const byOdooName = {};
-    agents.forEach(r => { byOdooName[String(r['Odoo Name'] || r.Name).trim().toLowerCase()] = r.Name; });
-    const odooNames = Object.keys(byOdooName);
-
-
-    // first day of the month 2 months ago, Manila midnight, expressed in UTC for Odoo
-    const now = new Date();
-    const y = Number(Utilities.formatDate(now, TZ, 'yyyy')), m = Number(Utilities.formatDate(now, TZ, 'MM'));
-    const start = new Date(Date.UTC(y, m - 1 - 2, 1) - 8 * 3600 * 1000);
-    const startStr = Utilities.formatDate(start, 'UTC', 'yyyy-MM-dd HH:mm:ss');
+    const start = odooWindowStart_();
+    const sel = odooKw_(a, 'sale.order', 'fields_get', [['sale_order_status']], { attributes: ['selection'] }).sale_order_status;
+    const statusLabel = {};
+    ((sel && sel.selection) || []).forEach(x => { statusLabel[x[0]] = x[1]; });
 
     const orders = odooKw_(a, 'sale.order', 'search_read', [[
-      ['date_order', '>=', startStr], status.domain, channel.domain
+      ['create_date', '>=', start.utc], ['sale_order_status', 'in', ODOO_STATUS_KEYS], ['crm_team_region_id.name', '=', ODOO_REGION]
     ]], {
-      fields: ['name', 'date_order', 'partner_id', 'amount_untaxed', 'amount_total', 'user_id', 'team_id', status.field, channel.field]
-        .filter((v, i, arr) => arr.indexOf(v) === i),
-      order: 'date_order desc', limit: 10000
+      fields: ['name', 'create_date', 'partner_id', 'amount_untaxed', 'amount_total', 'user_id', 'team_id', 'sale_order_status', 'crm_team_region_id'],
+      order: 'create_date desc', limit: 20000
     });
-    // salesperson → portal agent (orders by salespeople not yet added as agents keep their Odoo name; only admins see those)
-    const agentOf = o => {
-      const n = o.user_id ? String(o.user_id[1]).trim() : '';
-      return byOdooName[n.toLowerCase()] || n || '(no salesperson)';
-    };
-
-    // product summary per order
-    const products = {};
+    const byId = {};
+    orders.forEach(o => { byId[o.id] = o; });
     const ids = orders.map(o => o.id);
-    for (let i = 0; i < ids.length; i += 200) {
-      odooKw_(a, 'sale.order.line', 'search_read', [[['order_id', 'in', ids.slice(i, i + 200)], ['display_type', '=', false]]],
-        { fields: ['order_id', 'product_id', 'product_uom_qty'] })
-        .forEach(l => {
-          if (!l.product_id) return;
-          const k = l.order_id[0];
-          (products[k] = products[k] || []).push(Number(l.product_uom_qty) + ' × ' + l.product_id[1]);
-        });
+    let lines = [];
+    for (let i = 0; i < ids.length; i += 300) {
+      lines = lines.concat(odooKw_(a, 'sale.order.line', 'search_read', [[['order_id', 'in', ids.slice(i, i + 300)], ['display_type', '=', false]]],
+        { fields: ['order_id', 'product_id', 'product_uom_qty', 'price_total'] }));
     }
-
-    const stamp = now_();
-    const rows = orders.map(o => {
-      const d = new Date(o.date_order.replace(' ', 'T') + 'Z');
-      const st = o[status.field], ch = o[channel.field];
-      return {
-        ID: String(o.id),
-        'Order No': o.name,
-        'Order Date': Utilities.formatDate(d, TZ, 'yyyy-MM-dd'),
-        Month: Utilities.formatDate(d, TZ, 'yyyy-MM'),
-        Customer: o.partner_id ? o.partner_id[1] : '',
-        Products: (products[o.id] || []).join('\n'),
-        Agent: agentOf(o),
-        Channel: Array.isArray(ch) ? ch[1] : (channel.labels[ch] || ch || ''),
-        'Sales Team': o.team_id ? o.team_id[1] : '',
-        'Order Status': Array.isArray(st) ? st[1] : (status.labels[st] || st || ''),
-        Untaxed: String(o.amount_untaxed || 0),
-        Total: String(o.amount_total || 0),
-        'Updated At': stamp
-      };
+    const pids = Object.keys(lines.reduce((m, l) => { if (l.product_id) m[l.product_id[0]] = 1; return m; }, {})).map(Number);
+    const categ = {};
+    for (let i = 0; i < pids.length; i += 500) {
+      odooKw_(a, 'product.product', 'read', [pids.slice(i, i + 500), ['categ_id']]).forEach(p => { categ[p.id] = p.categ_id ? p.categ_id[1] : ''; });
+    }
+    const products = {}, lineRows = [];
+    lines.forEach(l => {
+      if (!l.product_id) return;
+      const o = byId[l.order_id[0]];
+      (products[o.id] = products[o.id] || []).push(Number(l.product_uom_qty) + ' × ' + l.product_id[1]);
+      lineRows.push({ orderNo: o.name, date: odooDay_(o.create_date), salesperson: o.user_id ? odooName_(o.user_id[1]) : '',
+        team: o.team_id ? o.team_id[1] : '', product: l.product_id[1], category: categ[l.product_id[0]] || '',
+        qty: Number(l.product_uom_qty) || 0, revenue: l.price_total || 0 });
     });
 
-    withLock_(() => {
-      const sh = ensureSheet_('Sales');
-      const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
-      if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
-      if (rows.length) sh.getRange(2, 1, rows.length, headers.length).setValues(rows.map(r => headers.map(h => r[h] == null ? '' : r[h])));
-    });
+    // rejected quotations: still a quotation, with a "rejected" note in the Odoo log
+    const msgs = odooKw_(a, 'mail.message', 'search_read', [[['model', '=', 'sale.order'], ['body', 'ilike', 'rejected'], ['date', '>=', start.utc]]], { fields: ['res_id'], limit: 20000 });
+    const rejIds = Object.keys(msgs.reduce((m, x) => { m[x.res_id] = 1; return m; }, {})).map(Number);
+    const rejected = rejIds.length ? odooKw_(a, 'sale.order', 'search_read', [[['id', 'in', rejIds], ['sale_order_status', 'in', ['draft', 'sent']],
+      ['crm_team_region_id.name', '=', ODOO_REGION], ['create_date', '>=', start.utc]]], { fields: ['name', 'create_date', 'partner_id', 'user_id', 'team_id', 'amount_total'] })
+      .map(o => ({ orderNo: o.name, date: odooDay_(o.create_date), customer: o.partner_id ? o.partner_id[1] : '',
+        salesperson: o.user_id ? odooName_(o.user_id[1]) : '', team: o.team_id ? o.team_id[1] : '', total: o.amount_total || 0 })) : [];
 
-    props.setProperty('ODOO_LAST_SYNC', stamp);
-    props.deleteProperty('ODOO_LAST_ERROR');
-    return { count: rows.length, from: Utilities.formatDate(new Date(start.getTime() + 8 * 3600 * 1000), 'UTC', 'yyyy-MM-dd'), lastSync: stamp };
+    const rows = orders.map(o => ({
+      orderNo: o.name, date: odooDay_(o.create_date), customer: o.partner_id ? o.partner_id[1] : '',
+      products: (products[o.id] || []).join('\n'), salesperson: o.user_id ? odooName_(o.user_id[1]) : '',
+      team: o.team_id ? o.team_id[1] : '', channel: o.crm_team_region_id ? o.crm_team_region_id[1] : ODOO_REGION,
+      status: statusLabel[o.sale_order_status] || o.sale_order_status, untaxed: o.amount_untaxed || 0, total: o.amount_total || 0
+    }));
+    const r = importSales_(rows, 'Odoo auto-sync', lineRows, rejected);
+    props.setProperty('ODOO_SIG', odooSignature_(a, start));
+    return { count: r.count, lines: r.lines, rejected: r.rejected, from: start.day, lastSync: r.lastSync };
   } catch (err) {
     props.setProperty('ODOO_LAST_ERROR', now_() + ' — ' + err.message);
     throw err;
   }
 }
 
+/** Runs every 5 minutes: asks Odoo whether any Telesales order was added or changed, and syncs only then. */
+function checkOdooForNewSales() {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const a = odooAuth_();
+    const sig = odooSignature_(a, odooWindowStart_());
+    if (sig === props.getProperty('ODOO_SIG')) return 'no change';
+    syncOdooSales();
+    return 'synced';
+  } catch (err) {
+    props.setProperty('ODOO_LAST_ERROR', now_() + ' — ' + err.message);
+    return 'error: ' + err.message;
+  }
+}
+
 /** Run once from the editor to check the connection. Results appear in the Execution log. */
 function testOdoo() {
   const a = odooAuth_();
-  Logger.log('Connected to database "' + a.db + '" as user #' + a.uid);
-  const s = odooStatusFilter_(a);
-  Logger.log('Order status field: ' + s.field + ' (' + s.type + '), filter: ' + JSON.stringify(s.domain));
-  const c = odooChannelFilter_(a);
-  Logger.log('Channel field: "' + c.label + '" (' + c.field + '), filter: ' + JSON.stringify(c.domain));
+  Logger.log('Connected to Odoo database "' + a.db + '" as user #' + a.uid);
   const r = syncOdooSales();
-  Logger.log('Synced ' + r.count + ' sales orders since ' + r.from);
+  Logger.log('Synced ' + r.count + ' Telesales orders, ' + r.lines + ' product lines, ' + r.rejected + ' rejected quotations since ' + r.from);
 }
 
-/** Run once: refreshes Sales from Odoo every day at about 7 AM (Manila). */
-function installDailyOdooSync() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncOdooSales').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('syncOdooSales').timeBased().everyDays(1).atHour(7).inTimezone(TZ).create();
-  Logger.log('Daily Odoo sync installed (7 AM Manila).');
+/** Run once: checks Odoo every 5 minutes and refreshes the portal when a Telesales order is added or changed. */
+function installAutoOdooSync() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => ['syncOdooSales', 'checkOdooForNewSales'].indexOf(t.getHandlerFunction()) >= 0)
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('checkOdooForNewSales').timeBased().everyMinutes(5).create();
+  Logger.log('Auto-sync installed: Odoo is checked every 5 minutes.');
 }
 
 
