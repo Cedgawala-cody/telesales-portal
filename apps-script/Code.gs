@@ -58,6 +58,7 @@ const TABLES = {
   Leads: {
     label: 'Leads',
     adminOnly: false,
+    hidden: true,       // removed from the menu (leads now come from Filter Leads and Leads Intake)
     ownerField: 'Agent',
     columns: [
       { key: 'ID', type: 'id' },
@@ -77,6 +78,7 @@ const TABLES = {
     label: 'Sales Orders',
     ownerField: 'Agent',
     readOnly: true,     // filled by the Odoo sync only
+    hidden: true,       // not in the menu: Odoo syncs it every 5 minutes; used by the Sales Report
     columns: [
       { key: 'ID', type: 'id' },
       { key: 'Order No', type: 'text' },
