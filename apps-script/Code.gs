@@ -15,7 +15,7 @@
  */
 
 const SPREADSHEET_ID = ''; // leave blank when the script is opened from the Sheet itself
-const SESSION_SECONDS = 6 * 60 * 60; // 6 hours (Apps Script cache maximum)
+const SESSION_SECONDS = 6 * 60 * 60; // cache lifetime for old-style logins (new logins are signed tokens, see issueToken_)
 
 /* Column types: id, text, textarea, number, date, select, agent, secret, updated
  *  - agent   : dropdown of active agents; agents can only see/write their own rows
@@ -255,18 +255,18 @@ function doPost(e) {
 
 function route_(req) {
   const p = req.payload || {};
-  if (req.action === 'login') return login_(p.username, p.pin);
+  if (req.action === 'login') return login_(p.username, p.pin, p.remember);
   if (req.action === 'publicNews') return publicNews_();
   const user = session_(req.token);
   switch (req.action) {
     case 'me': return user;
-    case 'logout': CacheService.getScriptCache().remove('s_' + req.token); return true;
+    case 'logout': logout_(req.token); return true;
     case 'schema': return schema_(user);
     case 'list': return list_(user, p.table);
     case 'create': return withLock_(() => create_(user, p.table, p.row));
     case 'update': return withLock_(() => update_(user, p.table, p.id, p.row));
     case 'remove': return withLock_(() => remove_(user, p.table, p.id));
-    case 'changePin': return withLock_(() => changePin_(user, p.oldPin, p.newPin));
+    case 'changePin': return withLock_(() => changePin_(user, p.oldPin, p.newPin, req.token));
     case 'syncOdoo':
       if (user.role !== 'admin') throw new Error('Admins only');
       return syncOdooSales();
@@ -293,7 +293,7 @@ function route_(req) {
 
 /* ---------------- auth ---------------- */
 
-function login_(username, pin) {
+function login_(username, pin, remember) {
   username = String(username || '').trim().toLowerCase();
   const cache = CacheService.getScriptCache();
   const failKey = 'f_' + username;
@@ -305,27 +305,86 @@ function login_(username, pin) {
     throw new Error('Wrong username or PIN');
   }
   cache.remove(failKey);
-  const user = { id: row.ID, name: row.Name, username: row.Username, role: row.Role };
-  const token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
-  cache.put('s_' + token, JSON.stringify(user), SESSION_SECONDS);
-  return { token: token, user: user };
+  return issueToken_(row, remember !== false);
+}
+
+/* Logins are signed tokens, so they can last 30 days ("Keep me logged in") instead of the
+   6-hour cache limit. A token stops working when it expires, after logout, or when the PIN changes. */
+const KEEP_LOGIN_DAYS = 30;
+const SHORT_LOGIN_HOURS = 12;
+
+function tokenSecret_() {
+  const sp = PropertiesService.getScriptProperties();
+  let k = sp.getProperty('SESSION_SECRET');
+  if (!k) { k = Utilities.getUuid() + Utilities.getUuid(); sp.setProperty('SESSION_SECRET', k); }
+  return k;
+}
+function b64url_(bytesOrString) {
+  return Utilities.base64EncodeWebSafe(bytesOrString).replace(/=+$/, '');
+}
+function signToken_(body) {
+  return b64url_(Utilities.computeHmacSha256Signature(body, tokenSecret_()));
+}
+function userOf_(row) {
+  return { id: row.ID, name: row.Name, username: row.Username, role: row.Role };
+}
+function issueToken_(row, keep) {
+  const exp = Math.floor(Date.now() / 1000) + (keep ? KEEP_LOGIN_DAYS * 86400 : SHORT_LOGIN_HOURS * 3600);
+  const body = b64url_(JSON.stringify({ u: row.ID, e: exp, p: String(row.PinHash).slice(0, 10), k: keep ? 1 : 0 }));
+  const token = body + '.' + signToken_(body);
+  const user = userOf_(row);
+  CacheService.getScriptCache().put('s_' + token, JSON.stringify(user), 3600);
+  return { token: token, user: user, expires: exp };
 }
 
 function session_(token) {
-  const raw = token && CacheService.getScriptCache().get('s_' + token);
-  if (!raw) throw new Error('SESSION_EXPIRED');
-  return JSON.parse(raw);
+  if (!token) throw new Error('SESSION_EXPIRED');
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('s_' + token);
+  if (hit) return JSON.parse(hit);
+  const parts = String(token).split('.');
+  if (parts.length !== 2 || signToken_(parts[0]) !== parts[1]) throw new Error('SESSION_EXPIRED');
+  let t;
+  try { t = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString()); } catch (x) { throw new Error('SESSION_EXPIRED'); }
+  const now = Math.floor(Date.now() / 1000);
+  if (!t.e || t.e < now || revoked_()[parts[1]]) throw new Error('SESSION_EXPIRED');
+  const row = readRows_('Agents').find(r => r.ID === t.u);
+  if (!row || row.Status !== 'Active' || String(row.PinHash).slice(0, 10) !== t.p) throw new Error('SESSION_EXPIRED');
+  const user = userOf_(row);
+  cache.put('s_' + token, JSON.stringify(user), Math.max(60, Math.min(3600, t.e - now)));
+  return user;
 }
 
-function changePin_(user, oldPin, newPin) {
+function revoked_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('REVOKED_LOGINS') || '{}'); } catch (x) { return {}; }
+}
+function logout_(token) {
+  CacheService.getScriptCache().remove('s_' + token);
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return;
+  let exp = 0;
+  try { exp = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString()).e; } catch (x) { return; }
+  const now = Math.floor(Date.now() / 1000);
+  const list = revoked_();
+  Object.keys(list).forEach(k => { if (list[k] < now) delete list[k]; });
+  list[parts[1]] = exp;
+  PropertiesService.getScriptProperties().setProperty('REVOKED_LOGINS', JSON.stringify(list));
+}
+
+function changePin_(user, oldPin, newPin, token) {
   if (!/^\d{4,8}$/.test(String(newPin || ''))) throw new Error('PIN must be 4–8 digits');
   const sh = ensureSheet_('Agents');
   const { headers, rows } = rawRows_(sh);
   const i = rows.findIndex(r => r[headers.indexOf('ID')] === user.id);
   if (i < 0) throw new Error('Account not found');
   if (rows[i][headers.indexOf('PinHash')] !== hashPin_(oldPin)) throw new Error('Current PIN is wrong');
-  sh.getRange(i + 2, headers.indexOf('PinHash') + 1).setValue(hashPin_(newPin));
-  return true;
+  const newHash = hashPin_(newPin);
+  sh.getRange(i + 2, headers.indexOf('PinHash') + 1).setValue(newHash);
+  // A new PIN logs out every other device; this device gets a fresh login.
+  CacheService.getScriptCache().remove('s_' + token);
+  let keep = true;
+  try { keep = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(String(token).split('.')[0])).getDataAsString()).k !== 0; } catch (x) {}
+  return issueToken_({ ID: user.id, Name: user.name, Username: user.username, Role: user.role, PinHash: newHash }, keep);
 }
 
 function hashPin_(pin) {
