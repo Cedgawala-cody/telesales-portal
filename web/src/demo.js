@@ -147,6 +147,17 @@ function run(action, p, token) {
       save(db); localStorage.setItem('tsp_demo_fb', now());
       return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
     }
+    case 'callbackResult': {
+      const cur = (db.Callbacks || []).find((r) => r.ID === p.id);
+      if (!cur) throw new Error('Callback not found');
+      if (!admin && cur.Agent !== user.name) throw new Error('Not your record');
+      Object.assign(cur, p.result === 'Callback again'
+        ? { Status: 'Open', Result: 'Callback again', Due: p.due || cur.Due, Note: p.note ?? cur.Note }
+        : { Status: 'Done', Result: p.result, Note: p.note ?? cur.Note }, { 'Updated At': now() });
+      save(db);
+      const label = { 'callback again': 'Callback', 'already purchased': 'Already Purchased', 'wrong number': 'Wrong Number' }[String(p.result).toLowerCase()] || p.result;
+      return { row: cur, sheet: cur.Source === 'Filter Leads' ? 'Saved "' + label + '" in CALL #2 (row ' + cur.Ref + ') — demo, sheet not changed' : '' };
+    }
     case 'myDay': {
       const who = admin && p.agent ? p.agent : (admin ? 'Demo Agent' : user.name);
       return { agent: who, agents: admin ? db.Agents.filter((a) => a.Role === 'agent').map((a) => a.Name) : [],

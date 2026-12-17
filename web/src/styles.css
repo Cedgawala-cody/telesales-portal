@@ -463,6 +463,7 @@ td.up { color: #8fe3b4; } td.down { color: #ff9a9a; }
 .cbq-again label { flex: 1; min-width: 200px; }
 .cbq-delete { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; }
 .cbq-form { display: flex; flex-direction: column; gap: 12px; }
+.cbq-sheetmsg { background: rgba(46, 204, 113, .12); border: 1px solid rgba(46, 204, 113, .4); color: #7ee2a8; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; }
 .cbq-empty { text-align: center; color: var(--muted); padding: 30px 10px; }
 @media (max-width: 1000px) { .md-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .md-grid, .cbq-grid { grid-template-columns: 1fr; } .cbq-detail { position: static; } }
 .cbq-actions .btn-red, .cbq-actions .btn-ghost { width: auto; flex: 0 0 auto; height: 44px; padding: 0 20px; font-size: 15px; }

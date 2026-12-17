@@ -8,6 +8,8 @@ import { dueLabel } from './MyDay.jsx';
 
 const ODOO = 'https://g.karofi.com/odoo/sales/';
 const RESULTS = [['Purchased', 'good'], ['Already purchased', 'good'], ['Uncontacted', ''], ['Not needed', ''], ['Wrong number', 'bad']];
+// FILTER LEADS has two more call statuses
+const FILTER_RESULTS = [['For service', ''], ['Taking care', '']];
 const nowHM = () => { const d = new Date(Date.now() + 8 * 3600e3); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 const nextHour = () => { const d = new Date(Date.now() + 8 * 3600e3 + 3600e3); return todayStr() + 'T' + String(Math.min(d.getUTCHours(), 17)).padStart(2, '0') + ':00'; };
 
@@ -24,6 +26,7 @@ export default function Callbacks({ schema, api }) {
   const [tab, setTab] = useState('today');
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
+  const [sheetMsg, setSheetMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(nextHour());
   const [note, setNote] = useState('');
@@ -70,12 +73,15 @@ export default function Callbacks({ schema, api }) {
     try { await fn(); await load(); } catch (e) { setError(e.message); }
     setBusy(false);
   };
+  // Results of FILTER LEADS callbacks are also written into the sheet's next CALL # column
   const logResult = (r) => save(async () => {
-    await api('update', { table: 'Callbacks', id: current.ID, row: { Status: 'Done', Result: r, Note: note || current.Note } });
+    const res = await api('callbackResult', { id: current.ID, result: r, note: note || current.Note });
+    setSheetMsg(res && res.sheet ? { text: current.Customer + ': ' + res.sheet, bad: /^Not written/.test(res.sheet) } : null);
     setSel(null);
   });
   const callAgain = () => save(async () => {
-    await api('update', { table: 'Callbacks', id: current.ID, row: { Status: 'Open', Result: 'Callback again', Due: again.replace('T', ' '), Note: note || current.Note } });
+    const res = await api('callbackResult', { id: current.ID, result: 'Callback again', due: again.replace('T', ' '), note: note || current.Note });
+    setSheetMsg(res && res.sheet ? { text: res.sheet, bad: /^Not written/.test(res.sheet) } : null);
   });
   const reopen = () => save(() => api('update', { table: 'Callbacks', id: current.ID, row: { Status: 'Open', Result: '' } }));
   const del = () => save(async () => { await api('remove', { table: 'Callbacks', id: current.ID }); setSel(null); });
@@ -86,7 +92,7 @@ export default function Callbacks({ schema, api }) {
       setForm(null); setTab(String(form.Due).slice(0, 10) <= today ? 'today' : 'upcoming'); setSel(r.ID);
     });
   };
-  const pick = (c) => { setSel(c.ID); setNote(c.Note || ''); setAgain(nextHour()); setForm(null); };
+  const pick = (c) => { setSheetMsg(null); setSel(c.ID); setNote(c.Note || ''); setAgain(nextHour()); setForm(null); };
 
   const tabs = [['today', 'Due today', groups.today.length], ['overdue', 'Overdue', groups.overdue.length], ['upcoming', 'Upcoming', groups.upcoming.length], ['done', 'Done (7 days)', groups.done.length]];
   if (who) tabs.push(['suggest', 'To schedule', suggestions.length]);
@@ -103,6 +109,7 @@ export default function Callbacks({ schema, api }) {
         <div className="seg">{tabs.map(([k, l, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setSel(null); }}>{l} · {n}</button>)}</div>
       </div>
       {error && <div className="error">{error}</div>}
+      {sheetMsg && <div className={sheetMsg.bad ? 'error' : 'cbq-sheetmsg'}>{sheetMsg.bad ? '' : '✓ FILTER LEADS · '}{sheetMsg.text}</div>}
 
       <div className="cbq-grid">
         <div className="card pad cbq-list">
@@ -159,7 +166,7 @@ export default function Callbacks({ schema, api }) {
               ) : (
                 <>
                   <div className="cbq-kicker">LOG THE RESULT</div>
-                  <div className="cbq-results">{RESULTS.map(([r, k]) => <button key={r} className={'cbq-res ' + k} disabled={busy} onClick={() => logResult(r)}>{r}</button>)}</div>
+                  <div className="cbq-results">{(current.Source === 'Filter Leads' ? RESULTS.concat(FILTER_RESULTS) : RESULTS).map(([r, k]) => <button key={r} className={'cbq-res ' + k} disabled={busy} onClick={() => logResult(r)}>{r}</button>)}</div>
                   <div className="cbq-again">
                     <label>Call back again on<input type="datetime-local" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
                     <button className="btn-ghost" disabled={busy || !again} onClick={callAgain}>Set new time</button>
