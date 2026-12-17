@@ -6,6 +6,8 @@ import { parseOdooExport } from './odooImport.js';
 import Report from './Report.jsx';
 import FilterLeads from './FilterLeads.jsx';
 import LeadsIntake from './LeadsIntake.jsx';
+import MyDay from './MyDay.jsx';
+import Callbacks from './Callbacks.jsx';
 
 const ODOO_ORIGIN = 'https://g.karofi.com';
 const PANCAKE_ORIGIN = 'https://pancake.ph';
@@ -118,7 +120,8 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
       <aside className={'sidebar' + (menuOpen ? ' open' : '')}>
         <BrandLogos compact />
         <nav>
-          <button className={page === 'dashboard' ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" />Dashboard</button>
+          <button className={page === 'dashboard' || !page ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" />My Day</button>
+          <button className={page === 'callbacks' ? 'active' : ''} onClick={() => nav('callbacks')}><Icon name="phone" />Callbacks</button>
           {tables.some((t) => t.name === 'Sales') && (
             <button className={page === 'report' ? 'active' : ''} onClick={() => nav('report')}><Icon name="chart" />Sales Report</button>
           )}
@@ -152,8 +155,9 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           : page === 'report' ? <Report key={reportKey} schema={schema} api={api} go={go} />
           : page === 'filterleads' ? <FilterLeads schema={schema} api={api} />
           : page === 'leadsintake' ? <LeadsIntake schema={schema} api={api} />
+          : page === 'callbacks' ? <Callbacks schema={schema} api={api} />
           : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
-          : <Dashboard schema={schema} api={api} go={go} />}
+          : <MyDay schema={schema} api={api} go={go} />}
       </main>
     </div>
   );

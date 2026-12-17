@@ -14,12 +14,16 @@ const TABLES = {
   News: { label: 'News', adminWrite: true, columns: [
     ['ID', 'id'], ['Date', 'date'], ['Title', 'text', 1], ['Body', 'textarea', 1],
     ['Image URL', 'text'], ['Author', 'text'], ['Updated At', 'updated']] },
-  Leads: { label: 'Leads', ownerField: 'Agent', columns: [
+  Todos: { label: 'To-dos', ownerField: 'Agent', hidden: true, ownerDelete: true, columns: [['ID', 'id'], ['Agent', 'agent'], ['Title', 'text', 1], ['Due', 'text'], ['Done', 'text'], ['Updated At', 'updated']] },
+  Callbacks: { label: 'Callbacks', ownerField: 'Agent', hidden: true, ownerDelete: true, columns: [['ID', 'id'], ['Agent', 'agent'], ['Customer', 'text', 1], ['Phone', 'text'], ['Source', 'text'], ['Ref', 'text'], ['Due', 'text'], ['Note', 'textarea'], ['Status', 'select', 0, ['Open', 'Done']], ['Result', 'text'], ['Updated At', 'updated']] },
+  Prefs: { label: 'Settings', ownerField: 'Agent', hidden: true, ownerDelete: true, columns: [['ID', 'id'], ['Agent', 'agent'], ['Key', 'text', 1], ['Value', 'textarea']] },
+  Quotes: { label: 'Open Quotations', ownerField: 'Agent', hidden: true, readOnly: true, columns: [['ID', 'id'], ['Order No', 'text'], ['Odoo ID', 'text'], ['Date', 'date'], ['Customer', 'text'], ['Phone', 'text'], ['Agent', 'agent'], ['Products', 'textarea'], ['Total', 'number'], ['Status', 'text']] },
+  Leads: { label: 'Leads', ownerField: 'Agent', hidden: true, columns: [
     ['ID', 'id'], ['Date Added', 'date'], ['Customer', 'text', 1], ['Phone', 'text'], ['Address', 'text'],
     ['Product', 'text'], ['Agent', 'agent', 1],
     ['Status', 'select', 1, ['New', 'Contacted', 'Callback', 'Interested', 'Not Interested', 'Sold']],
     ['Follow-up Date', 'date'], ['Notes', 'textarea'], ['Updated At', 'updated']] },
-  Sales: { label: 'Sales Orders', ownerField: 'Agent', readOnly: true, columns: [
+  Sales: { label: 'Sales Orders', ownerField: 'Agent', readOnly: true, hidden: true, columns: [
     ['ID', 'id'], ['Order No', 'text'], ['Order Date', 'date'], ['Month', 'text', 0, null, null, { filter: true }],
     ['Customer', 'text'], ['Products', 'textarea'], ['Agent', 'agent'], ['Channel', 'text'], ['Sales Team', 'text'],
     ['Order Status', 'text', 0, null, null, { filter: true }], ['Untaxed', 'number', 0, null, null, { format: 'peso' }],
@@ -96,7 +100,12 @@ function seed() {
     })),
   };
 }
-const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; if (!db.Calls) db.Calls = sampleCalls();
+const load = () => { try { const db = JSON.parse(localStorage.getItem(KEY)) || seed(); if (!db.Sales) db.Sales = sampleSales(); if (!db.Lines) db.Lines = sampleLines(db.Sales); db.Rejected = db.Rejected || []; db.Targets = db.Targets || []; db.Todos = db.Todos || []; db.Prefs = db.Prefs || [];
+  if (!db.Callbacks) db.Callbacks = [
+    { ID: 'CB1', Agent: 'Demo Agent', Customer: 'Maria Santos', Phone: '0917 555 0142', Source: 'Manual', Ref: '', Due: today() + ' 09:30', Note: 'Callback, busy at work', Status: 'Open', Result: '' },
+    { ID: 'CB2', Agent: 'Demo Agent', Customer: 'Joel Ramirez', Phone: '0917 555 0110', Source: 'Manual', Ref: '', Due: '2026-12-15 10:00', Note: 'Wanted a quotation for 2 units', Status: 'Open', Result: '' },
+    { ID: 'CB3', Agent: 'Second Agent', Customer: 'Ana Dizon', Phone: '0905 555 0188', Source: 'Manual', Ref: '', Due: today() + ' 15:00', Note: 'Waiting on spouse', Status: 'Open', Result: '' }];
+  if (!db.Quotes) db.Quotes = [{ ID: 'Q1', 'Order No': 'S09412', 'Odoo ID': '9412', Date: today(), Customer: 'Carlo Reyes', Phone: '0928 555 0177', Agent: 'Demo Agent', Products: '1 × Karofi undersink K9I-1', Total: '21990', Status: 'Quotation Sent' }]; if (!db.Calls) db.Calls = sampleCalls();
   if (!db.AgentTargets || (db.AgentTargets[0] && !('Monthly Revenue' in db.AgentTargets[0]))) db.AgentTargets = [['Demo Agent', 'Karofi', 550000, 20, [110000, 128300, 128300, 110000, 73300]], ['Second Agent', 'Livotec', 310000, 15, [62000, 72300, 72300, 62000, 41300]]].map(([a, c, r, u, w], i) => ({ ID: 'AT' + i, Month: new Date().toISOString().slice(0, 7), Agent: a, Campaign: c, 'Monthly Revenue': String(r), 'Monthly Units': String(u), 'Week 1': String(w[0]), 'Week 2': String(w[1]), 'Week 3': String(w[2]), 'Week 4': String(w[3]), 'Week 5': String(w[4]), 'Calls per Day': '50' }));
   return db; } catch { return seed(); } };
 const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
@@ -137,6 +146,12 @@ function run(action, p, token) {
       db.FbLeads = (db.FbLeads || []).filter((r) => r.page !== p.page).concat(p.rows.filter((r) => r.created >= '2026-11-01').map((r) => ({ page: p.page, created: r.created, name: r.name, phone: r.phone, source: r.source, channel: r.channel, stage: r.stage, owner: r.owner })));
       save(db); localStorage.setItem('tsp_demo_fb', now());
       return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
+    }
+    case 'myDay': {
+      const who = admin && p.agent ? p.agent : (admin ? 'Demo Agent' : user.name);
+      return { agent: who, agents: admin ? db.Agents.filter((a) => a.Role === 'agent').map((a) => a.Name) : [],
+        filterCallbacks: who === 'Demo Agent' ? [{ row: 120, name: 'Lito Bautista', phone: '0916 555 0121', lastDate: '2026-12-14', calls: 1 }, { row: 245, name: 'Grace Mendoza', phone: '0939 555 0163', lastDate: '2026-12-15', calls: 2 }] : [],
+        filterNotCalled: 12, fbYesterday: who === 'Demo Agent' ? 12 : 3, fbWeek: 40, fbLeads: [{ created: today() + ' 10:12', name: 'Paolo Cruz', phone: '', page: 'Karofi', channel: 'Messenger' }] };
     }
     case 'filterLeads': {
       const reps = ['Demo Agent', 'Second Agent', 'Third Agent'];
@@ -218,8 +233,9 @@ function run(action, p, token) {
       return strip(p.table, row);
     }
     case 'remove': {
-      tbl(p.table, true);
-      if (!admin) throw new Error('Only admins can delete');
+      const tD = tbl(p.table, true);
+      if (!admin && !tD.ownerDelete) throw new Error('Only admins can delete');
+      if (!admin && (db[p.table].find((r) => r.ID === p.id) || {}).Agent !== user.name) throw new Error('Not your record');
       if (p.table === 'Agents' && p.id === user.id) throw new Error("You can't delete your own account");
       db[p.table] = db[p.table].filter((r) => r.ID !== p.id);
       save(db);

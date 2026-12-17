@@ -694,3 +694,5 @@ function Calls({ data, today, isAdmin, schema }) {
     </>
   );
 }
+
+export { weeksOfMonth, todayStr, addDays, parse, samePerson, peso, num, monthLabel, pad };
