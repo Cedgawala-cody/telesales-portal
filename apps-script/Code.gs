@@ -274,6 +274,7 @@ function route_(req) {
     case 'filterLeads': return filterLeads_(user);
     case 'leadsIntake': return leadsIntake_(user);
     case 'myDay': return myDay_(user, p.agent);
+    case 'callbackResult': return withLock_(() => callbackResult_(user, p));
     case 'importFbLeads':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importFbLeads_(p.page, p.rows, p.fileName);
@@ -954,6 +955,67 @@ function filterLeads_(user) {
     ]);
   }
   return { rows: rows, readAt: now_(), sheetUrl: isAdmin ? 'https://docs.google.com/spreadsheets/d/' + FILTER_LEADS_ID + '/edit' : '' };
+}
+
+/* Callback Queue → FILTER LEADS: logging a result on a callback that came from
+   FILTER LEADS also writes it into that customer's next empty CALL # column.
+   The DATE column beside it stamps the time by itself (its own formula). */
+const FILTER_RESULT_NAMES = {
+  'purchased': 'Purchased', 'already purchased': 'Already Purchased', 'uncontacted': 'Uncontacted',
+  'not needed': 'Not needed', 'wrong number': 'Wrong Number', 'callback again': 'Callback',
+  'for service': 'For Service', 'taking care': 'Taking care'
+};
+
+function callbackResult_(user, p) {
+  const cb = readRows_('Callbacks').find(r => String(r.ID) === String(p.id));
+  if (!cb) throw new Error('Callback not found');
+  if (user.role !== 'admin' && cb.Agent !== user.name) throw new Error('Not your record');
+  const again = p.result === 'Callback again';
+  const row = again
+    ? { Status: 'Open', Result: 'Callback again', Due: p.due || cb.Due, Note: p.note != null ? p.note : cb.Note }
+    : { Status: 'Done', Result: p.result, Note: p.note != null ? p.note : cb.Note };
+  let sheet = '';
+  if (cb.Source === 'Filter Leads') {
+    try { sheet = writeFilterResult_(cb, p.result); } catch (e) { sheet = 'Not written to FILTER LEADS: ' + e.message; }
+  }
+  const saved = update_(user, 'Callbacks', cb.ID, row);
+  return { row: saved, sheet: sheet };
+}
+
+function writeFilterResult_(cb, result) {
+  const label = FILTER_RESULT_NAMES[String(result).toLowerCase()];
+  if (!label) return '';
+  const sh = SpreadsheetApp.openById(FILTER_LEADS_ID).getSheetByName('Data');
+  const v = sh.getDataRange().getDisplayValues();
+  const H = v[0].map(h => String(h).trim().toUpperCase());
+  const ci = (n, f) => { const i = H.indexOf(n); return i >= 0 ? i : f; };
+  const cRep = ci('SALES REPAGE', 1), cName = ci('CUSTOMER NAME', 4), cPhone = ci('CONTACT NUMBER', 5);
+  const callCols = []; H.forEach((h, i) => { if (/^CALL #\d/.test(h)) callCols.push(i); });
+  const digits = x => String(x || '').replace(/\D/g, '').slice(-10);
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const same = r => r > 0 && r < v.length &&
+    ((digits(cb.Phone) && digits(v[r][cPhone]) === digits(cb.Phone)) || (norm(cb.Customer) && norm(v[r][cName]) === norm(cb.Customer)));
+  // The row saved with the callback, or (if rows moved) the same customer found by phone or name
+  let r = Number(cb.Ref) - 1;
+  if (!same(r)) {
+    r = -1;
+    for (let i = 1; i < v.length; i++) if (same(i) && samePerson_(v[i][cRep], cb.Agent)) { r = i; break; }
+    if (r < 0) for (let i = 1; i < v.length; i++) if (same(i)) { r = i; break; }
+  }
+  if (r < 0) throw new Error('customer not found in the sheet');
+  if (!samePerson_(v[r][cRep], cb.Agent)) throw new Error('this lead belongs to ' + v[r][cRep]);
+  const col = callCols.find(i => !String(v[r][i] || '').trim());
+  if (col == null) throw new Error('all ' + callCols.length + ' call columns are already used');
+  const cell = sh.getRange(r + 1, col + 1);
+  // Use the exact wording of that column's dropdown (e.g. "Not Needed" vs "Not needed")
+  let value = label;
+  const dv = cell.getDataValidation();
+  if (dv && dv.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) {
+    const hit = dv.getCriteriaValues()[0].find(o => String(o).toLowerCase() === label.toLowerCase());
+    if (hit) value = hit;
+  }
+  cell.setValue(value);
+  return 'Saved "' + value + '" in ' + H[col] + ' (row ' + (r + 1) + ')';
 }
 
 /* =====================================================================
