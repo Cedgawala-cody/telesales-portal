@@ -564,6 +564,17 @@ function ScoreTable({ title, sub, rows, fmt, total, camp }) {
   );
 }
 
+// Same person under two spellings, e.g. "Vanessa Mareon Mejica" (Odoo) and "Vanessa Mejica" (targets)
+const samePerson = (a, b) => {
+  const w = (n) => String(n || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const x = w(a), y = w(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(' ') === y.join(' ')) return true;
+  const [s1, l1] = x.length <= y.length ? [x, y] : [y, x];
+  if (s1.length >= 2 && s1.every((t) => l1.includes(t))) return true;
+  return x[x.length - 1] === y[y.length - 1] && x[0].slice(0, 3) === y[0].slice(0, 3);
+};
+
 function Scorecard({ data, today, monthOpts, isAdmin, go }) {
   const [month, setMonth] = useState(ymOf(today));
   const weeks = weeksOfMonth(month);
@@ -578,8 +589,14 @@ function Scorecard({ data, today, monthOpts, isAdmin, go }) {
   const label = w ? 'Week ' + (+wk + 1) + ' (' + rangeLabel(w.start, w.end).replace(/ \d{4}$/, '') + ')' : monthLabel(month);
 
   const T = data.agentTargets.filter((t) => t.month === month);
-  const S = data.sales.filter((s) => inRange(s.date, start, end));
-  const C = data.calls.filter((c) => inRange(c.date, start, end));
+  // put sales and calls under the agent's name in Agent Targets when it is the same person
+  const canon = {};
+  const nameOf = (n) => {
+    if (!(n in canon)) canon[n] = T.some((t) => t.agent === n) ? n : (T.find((t) => samePerson(t.agent, n)) || { agent: n }).agent;
+    return canon[n];
+  };
+  const S = data.sales.filter((s) => inRange(s.date, start, end)).map((s) => ({ ...s, agent: nameOf(s.agent) }));
+  const C = data.calls.filter((c) => inRange(c.date, start, end)).map((c) => ({ ...c, agent: nameOf(c.agent) }));
   const tBy = Object.fromEntries(T.map((t) => [t.agent, t]));
   const sBy = groupBy(S, (x) => x.agent), cBy = groupBy(C, (x) => x.agent);
   const agents = [...new Set([...T.map((t) => t.agent), ...Object.keys(sBy), ...Object.keys(cBy)])]
@@ -602,7 +619,7 @@ function Scorecard({ data, today, monthOpts, isAdmin, go }) {
   const calls = build('calls', (a) => sum(cBy[a] || [], (x) => x.outbound));
   const aspRows = agents.map((a, i) => ({ agent: a, campaign: rev.rows[i].campaign, t: units.rows[i].t ? rev.rows[i].t / units.rows[i].t : 0, a: units.rows[i].a ? rev.rows[i].a / units.rows[i].a : 0 }));
   const asp = { rows: aspRows, total: { t: units.total.t ? rev.total.t / units.total.t : 0, a: units.total.a ? rev.total.a / units.total.a : 0 } };
-  const pesoC = (v) => '₱' + num(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pesoC = (v) => '₱' + Math.round(num(v)).toLocaleString('en-PH');
   const int = (v) => Math.round(num(v)).toLocaleString();
 
   return (

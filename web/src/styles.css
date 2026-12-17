@@ -299,7 +299,11 @@ td.up { color: #8fe3b4; } td.down { color: #ff9a9a; }
   .kpi.big b { color: #000; background: none; -webkit-text-fill-color: #000; }
 }
 
-.score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 18px; align-items: start; }
+.score-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.score-grid .score { overflow-x: visible; }
+.score th, .score td { padding: 11px 12px; }
+.score th { font-size: 11px; }
+@media (max-width: 1400px) { .score-grid { grid-template-columns: minmax(0, 1fr); } }
 .score th.score-title { text-align: center; font-size: 15px; color: #fff; letter-spacing: 1px; }
 .score .score-sub th { text-align: center; text-transform: none; font-size: 13px; color: var(--aqua); padding-top: 0; }
 .score th.score-name { vertical-align: middle; }
