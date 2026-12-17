@@ -149,6 +149,36 @@ const TABLES = {
       { key: 'Talk Minutes', type: 'number' }
     ]
   },
+  // ---- My Day + Callback Queue (each agent's own rows; agents can delete their own) ----
+  Todos: {
+    label: 'To-dos', hidden: true, ownerField: 'Agent', ownerDelete: true,
+    columns: [
+      { key: 'ID', type: 'id' }, { key: 'Agent', type: 'agent' }, { key: 'Title', type: 'text', required: true },
+      { key: 'Due', type: 'text' }, { key: 'Done', type: 'text' }, { key: 'Updated At', type: 'updated' }
+    ]
+  },
+  Callbacks: {
+    label: 'Callbacks', hidden: true, ownerField: 'Agent', ownerDelete: true,
+    columns: [
+      { key: 'ID', type: 'id' }, { key: 'Agent', type: 'agent' }, { key: 'Customer', type: 'text', required: true },
+      { key: 'Phone', type: 'text' }, { key: 'Source', type: 'text' }, { key: 'Ref', type: 'text' },
+      { key: 'Due', type: 'text' }, { key: 'Note', type: 'textarea' },
+      { key: 'Status', type: 'select', options: ['Open', 'Done'] }, { key: 'Result', type: 'text' }, { key: 'Updated At', type: 'updated' }
+    ]
+  },
+  Prefs: {
+    label: 'Settings', hidden: true, ownerField: 'Agent', ownerDelete: true,
+    columns: [{ key: 'ID', type: 'id' }, { key: 'Agent', type: 'agent' }, { key: 'Key', type: 'text', required: true }, { key: 'Value', type: 'textarea' }]
+  },
+  // Open quotations (Quotation / Quotation Sent) from Odoo, for follow-ups
+  Quotes: {
+    label: 'Open Quotations', hidden: true, readOnly: true, ownerField: 'Agent',
+    columns: [
+      { key: 'ID', type: 'id' }, { key: 'Order No', type: 'text' }, { key: 'Odoo ID', type: 'text' }, { key: 'Date', type: 'date' },
+      { key: 'Customer', type: 'text' }, { key: 'Phone', type: 'text' }, { key: 'Agent', type: 'agent' },
+      { key: 'Products', type: 'textarea' }, { key: 'Total', type: 'number' }, { key: 'Status', type: 'text' }
+    ]
+  },
   // Targets per agent per month (used by the Sales Report's Weekly Scorecard).
   // Week 1-5 = revenue target of each week (Mon-Sun weeks; Week 1 starts on the 1st).
   // Weekly units = Monthly Units x that week's share of Monthly Revenue.
@@ -243,6 +273,7 @@ function route_(req) {
     case 'reportData': return reportData_();
     case 'filterLeads': return filterLeads_(user);
     case 'leadsIntake': return leadsIntake_(user);
+    case 'myDay': return myDay_(user, p.agent);
     case 'importFbLeads':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importFbLeads_(p.page, p.rows, p.fileName);
@@ -387,13 +418,14 @@ function update_(user, name, id, input) {
 }
 
 function remove_(user, name, id) {
-  table_(user, name, true);
-  if (user.role !== 'admin') throw new Error('Only admins can delete');
+  const tDel = table_(user, name, true);
+  if (user.role !== 'admin' && !tDel.ownerDelete) throw new Error('Only admins can delete');
   if (name === 'Agents' && id === user.id) throw new Error("You can't delete your own account");
   const sh = ensureSheet_(name);
   const { headers, rows } = rawRows_(sh);
   const idx = rows.findIndex(r => String(r[headers.indexOf('ID')]) === String(id));
   if (idx < 0) throw new Error('Record not found');
+  if (user.role !== 'admin' && String(rows[idx][headers.indexOf(tDel.ownerField)]) !== user.name) throw new Error('Not your record');
   sh.deleteRow(idx + 2);
   return true;
 }
@@ -636,6 +668,7 @@ function syncOdooSales() {
       team: o.team_id ? o.team_id[1] : '', channel: o.crm_team_region_id ? o.crm_team_region_id[1] : ODOO_REGION,
       status: statusLabel[o.sale_order_status] || o.sale_order_status, untaxed: o.amount_untaxed || 0, total: o.amount_total || 0
     }));
+    syncOdooQuotes_(a);
     const r = importSales_(rows, 'Odoo auto-sync', lineRows, rejected);
     props.setProperty('ODOO_SIG', odooSignature_(a, start));
     return { count: r.count, lines: r.lines, rejected: r.rejected, from: start.day, lastSync: r.lastSync };
@@ -941,4 +974,94 @@ function leadsIntake_(user) {
   });
   const sp = PropertiesService.getScriptProperties();
   return { rows: rows, sync: { Karofi: sp.getProperty('FBLEADS_SYNC_KAROFI') || '', Livotec: sp.getProperty('FBLEADS_SYNC_LIVOTEC') || '' } };
+}
+
+/* =====================================================================
+ * OPEN QUOTATIONS (for My Day and the Callback Queue): Telesales quotations
+ * still in Quotation / Quotation Sent, created in the last 45 days.
+ * ===================================================================== */
+function syncOdooQuotes_(a) {
+  const since = Utilities.formatDate(new Date(Date.now() - 45 * 86400000), 'UTC', 'yyyy-MM-dd HH:mm:ss');
+  const qs = odooKw_(a, 'sale.order', 'search_read', [[
+    ['create_date', '>=', since], ['sale_order_status', 'in', ['draft', 'sent']], ['crm_team_region_id.name', '=', ODOO_REGION]
+  ]], { fields: ['name', 'create_date', 'partner_id', 'user_id', 'amount_total', 'sale_order_status', 'order_line'], order: 'create_date desc', limit: 3000 });
+  const pids = Object.keys(qs.reduce((m, q) => { if (q.partner_id) m[q.partner_id[0]] = 1; return m; }, {})).map(Number);
+  const phone = {};
+  for (let i = 0; i < pids.length; i += 300) {
+    let res;
+    try { res = odooKw_(a, 'res.partner', 'read', [pids.slice(i, i + 300), ['phone', 'mobile']]); }
+    catch (e) { res = odooKw_(a, 'res.partner', 'read', [pids.slice(i, i + 300), ['phone']]); }
+    res.forEach(p => { phone[p.id] = p.phone || p.mobile || ''; });
+  }
+  const lineIds = [].concat.apply([], qs.map(q => q.order_line || []));
+  const prod = {};
+  for (let i = 0; i < lineIds.length; i += 500) {
+    odooKw_(a, 'sale.order.line', 'read', [lineIds.slice(i, i + 500), ['order_id', 'product_id', 'product_uom_qty']]).forEach(l => {
+      if (l.product_id) (prod[l.order_id[0]] = prod[l.order_id[0]] || []).push(Number(l.product_uom_qty) + ' × ' + l.product_id[1]);
+    });
+  }
+  const byOdooName = {};
+  readRows_('Agents').forEach(r => { byOdooName[String(r['Odoo Name'] || r.Name).trim().toLowerCase()] = r.Name; });
+  const agentOf = n => { const sp = odooName_(n); return byOdooName[sp.toLowerCase()] || sp; };
+  const out = qs.map(q => ({
+    ID: 'Q' + q.id, 'Order No': q.name, 'Odoo ID': String(q.id), Date: odooDay_(q.create_date),
+    Customer: q.partner_id ? q.partner_id[1] : '', Phone: q.partner_id ? String(phone[q.partner_id[0]] || '') : '',
+    Agent: q.user_id ? agentOf(q.user_id[1]) : '', Products: (prod[q.id] || []).join('\n'),
+    Total: String(q.amount_total || 0), Status: q.sale_order_status === 'sent' ? 'Quotation Sent' : 'Quotation'
+  }));
+  withLock_(() => writeAll_('Quotes', out));
+  return out.length;
+}
+
+/* =====================================================================
+ * MY DAY: extra items for one agent's home page that live outside the
+ * portal's own tables: Filter Leads callbacks and new Facebook leads.
+ * Agents get their own; admins may pass any agent's name.
+ * ===================================================================== */
+function myDay_(user, agentName) {
+  const isAdmin = user.role === 'admin';
+  const agents = readRows_('Agents');
+  const who = isAdmin && agentName ? String(agentName) : user.name;
+  const rec = agents.find(a => a.Name === who) || (isAdmin ? {} : agents.find(a => a.ID === user.id) || {});
+  const names = [who, rec['Odoo Name'], rec['Facebook Name']].filter(Boolean);
+  const isHim = n => !!n && names.some(x => samePerson_(x, n) || String(x).trim().toLowerCase() === String(n).trim().toLowerCase());
+  const out = { agent: who, agents: isAdmin ? agents.filter(a => a.Role === 'agent' && a.Status !== 'Inactive').map(a => a.Name) : [],
+    filterCallbacks: [], filterNotCalled: 0, fbYesterday: 0, fbWeek: 0, fbLeads: [] };
+  // FILTER LEADS: leads whose latest call status is Callback
+  try {
+    const v = SpreadsheetApp.openById(FILTER_LEADS_ID).getSheetByName('Data').getDataRange().getDisplayValues();
+    const H = v[0].map(h => String(h).trim().toUpperCase());
+    const ci = (n, f) => { const i = H.indexOf(n); return i >= 0 ? i : f; };
+    const cRep = ci('SALES REPAGE', 1), cName = ci('CUSTOMER NAME', 4), cPhone = ci('CONTACT NUMBER', 5);
+    const callCols = []; H.forEach((h, i) => { if (/^CALL #\d/.test(h)) callCols.push(i); });
+    const cache = {};
+    for (let r = 1; r < v.length; r++) {
+      const rep = String(v[r][cRep] || '').trim();
+      if (!rep) continue;
+      if (!(rep in cache)) cache[rep] = isHim(rep);
+      if (!cache[rep]) continue;
+      let last = '', lastDate = '';
+      callCols.forEach(i => { if (String(v[r][i] || '').trim()) { last = String(v[r][i]).trim(); lastDate = String(v[r][i - 1] || '').slice(0, 10); } });
+      if (!last) { out.filterNotCalled++; continue; }
+      if (last.toLowerCase().replace(/\s/g, '') === 'callback') {
+        out.filterCallbacks.push({ row: r + 1, name: v[r][cName], phone: v[r][cPhone], lastDate: lastDate, calls: callCols.filter(i => String(v[r][i] || '').trim()).length });
+      }
+    }
+  } catch (e) { out.filterError = e.message; }
+  // Leads Intake: leads assigned to this agent
+  try {
+    const sh = ss_().getSheetByName(FB_LEADS_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      const v = sh.getRange(2, 1, sh.getLastRow() - 1, FB_LEADS_COLS.length).getDisplayValues();
+      const now = new Date();
+      const day = n => Utilities.formatDate(new Date(now.getTime() - n * 86400000), TZ, 'yyyy-MM-dd');
+      const y = day(1), wk = day(7);
+      v.forEach(x => {
+        if (!isHim(x[11])) return;
+        if (x[3] === y) out.fbYesterday++;
+        if (x[3] >= wk) { out.fbWeek++; if (x[10] === 'Intake' && out.fbLeads.length < 50) out.fbLeads.push({ created: x[2], name: x[5], phone: x[6], page: x[1], channel: x[9] }); }
+      });
+    }
+  } catch (e) { out.fbError = e.message; }
+  return out;
 }
