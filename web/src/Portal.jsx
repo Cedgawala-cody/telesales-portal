@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { call, SessionExpired } from './api.js';
+import { call, setToken, SessionExpired } from './api.js';
 import { BrandLogos, SectionTitle, Icon, initials, timeAgo } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
 import { parseOdooExport } from './odooImport.js';
@@ -484,7 +484,7 @@ function ChangePin({ api }) {
   const submit = async (e) => {
     e.preventDefault();
     if (f.newPin !== f.confirm) return setMsg({ err: true, text: 'New PINs do not match' });
-    try { await api('changePin', { oldPin: f.oldPin, newPin: f.newPin }); setMsg({ text: 'PIN updated.' }); setF({ oldPin: '', newPin: '', confirm: '' }); }
+    try { const r = await api('changePin', { oldPin: f.oldPin, newPin: f.newPin }); if (r && r.token) setToken(r.token); setMsg({ text: 'PIN updated. Other devices were logged out.' }); setF({ oldPin: '', newPin: '', confirm: '' }); }
     catch (err) { setMsg({ err: true, text: err.message }); }
   };
   const inp = (k, label) => (

@@ -34,7 +34,7 @@ export function FeaturedNews({ item }) {
 function LoginPanel({ onLogin, notice }) {
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState(notice || '');
   const [busy, setBusy] = useState(false);
 
@@ -42,8 +42,8 @@ function LoginPanel({ onLogin, notice }) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const res = await call('login', { username, pin });
-      setToken(res.token, remember);
+      const res = await call('login', { username, pin, remember });
+      setToken(res.token);
       onLogin();
     } catch (err) {
       setError(err.message);
@@ -68,7 +68,7 @@ function LoginPanel({ onLogin, notice }) {
         <p className="forgot">Forgot your PIN? Ask your admin to reset it.</p>
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          Remember me
+          Keep me logged in for 30 days
         </label>
         {error && <div className="error">{error}</div>}
         <button className="btn-red" disabled={busy}>{busy ? 'LOGGING IN…' : 'LOGIN'}</button>

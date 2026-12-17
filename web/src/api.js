@@ -4,15 +4,15 @@ import { demoCall } from './demo.js';
 export const DEMO = !API_URL;
 const TOKEN_KEY = 'tsp_token';
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
-export const setToken = (t, remember) => {
-  clearToken();
-  (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
+// The login is kept in localStorage, which every tab of this site shares, so a new tab stays logged in.
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+  del: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } try { sessionStorage.removeItem(k); } catch { /* ignore */ } },
 };
-export const clearToken = () => {
-  localStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(TOKEN_KEY);
-};
+export const getToken = () => store.get(TOKEN_KEY) || (() => { try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; } })();
+export const setToken = (t) => { clearToken(); store.set(TOKEN_KEY, t); };
+export const clearToken = () => store.del(TOKEN_KEY);
 
 export class SessionExpired extends Error {}
 
