@@ -126,7 +126,13 @@ input, select, textarea { font: inherit; }
 .portal { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
 .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 22px 16px; background: rgba(2, 8, 20, .85); border-right: 1px solid #0b1a33; }
 .sidebar .brand { padding: 4px 8px 26px; font-size: 16px; }
-.sidebar nav { display: grid; gap: 4px; }
+.sidebar nav { display: grid; gap: 4px; overflow-y: auto; min-height: 0; flex: 1; align-content: start; }
+.sidebar .nav-group { margin: 14px 14px 4px; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #6f8bb3; }
+.tools-wrap { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 90px); min-height: 520px; }
+.tools-bar { display: flex; align-items: center; gap: 12px; }
+.tools-bar b { font-size: 20px; }
+.tools-bar .btn-ghost { margin-left: auto; width: auto; height: 36px; padding: 0 14px; display: inline-flex; align-items: center; }
+.tools-frame { flex: 1; width: 100%; border: 1px solid #0b1a33; border-radius: 14px; background: #0d1117; }
 .sidebar nav button { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: #bdbdbd; font-weight: 500; font-size: 15px; text-align: left; position: relative; }
 .sidebar nav button:hover { background: #141414; color: #fff; }
 .sidebar nav button.active { background: linear-gradient(90deg, rgba(0, 150, 215, .22), rgba(0, 150, 215, .04)); color: #fff; }
