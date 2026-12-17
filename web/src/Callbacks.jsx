@@ -10,6 +10,8 @@ const ODOO = 'https://g.karofi.com/odoo/sales/';
 const RESULTS = [['Purchased', 'good'], ['Already purchased', 'good'], ['Uncontacted', ''], ['Not needed', ''], ['Wrong number', 'bad']];
 // FILTER LEADS has two more call statuses
 const FILTER_RESULTS = [['For service', ''], ['Taking care', '']];
+// The "Odoo → Pancake Call" browser extension marks the page when it is installed; it then sends Call clicks to Pancake
+const hasPancake = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-pancake-call');
 const nowHM = () => { const d = new Date(Date.now() + 8 * 3600e3); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 const nextHour = () => { const d = new Date(Date.now() + 8 * 3600e3 + 3600e3); return todayStr() + 'T' + String(Math.min(d.getUTCHours(), 17)).padStart(2, '0') + ':00'; };
 
@@ -156,7 +158,7 @@ export default function Callbacks({ schema, api }) {
                 {quoteOf(current) && <div>{quoteOf(current).Products}</div>}
               </div>
               <div className="cbq-actions">
-                {current.Phone && <a className="btn-red" href={'tel:' + String(current.Phone).replace(/[^\d+]/g, '')}><Icon name="phone" size={16} />Call</a>}
+                {current.Phone && <a className="btn-red" href={'tel:' + String(current.Phone).replace(/[^\d+]/g, '')}><Icon name="phone" size={16} />{hasPancake() ? 'Call with Pancake' : 'Call'}</a>}
                 {current.Phone && <button className="btn-ghost" onClick={() => navigator.clipboard && navigator.clipboard.writeText(current.Phone)}>Copy number</button>}
                 {quoteOf(current) && <a className="btn-ghost" href={ODOO + quoteOf(current)['Odoo ID']} target="_blank" rel="noreferrer">Open in Odoo</a>}
               </div>
