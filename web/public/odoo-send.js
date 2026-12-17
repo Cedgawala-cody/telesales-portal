@@ -4,8 +4,8 @@
 // their product lines and rejected quotations, then hands them to the portal.
 // Orders are dated by when they were created (Philippine time), like the Karofi Retail dashboard.
 (async () => {
-  const PORTAL_ORIGIN = 'https://cedgawala-cody.github.io';
-  const PORTAL_URL = PORTAL_ORIGIN + '/telesales-portal/#/Sales';
+  const PORTAL_ORIGIN = 'https://telesales-portal.github.io';
+  const PORTAL_URL = PORTAL_ORIGIN + '/#/Sales';
   const REGION = 'PHI Telesales';                 // Odoo "Sales Region" for the Telesales channel
   const STATUSES = ['waiting_release', 'sale'];   // Waiting Release + Sales Order
 

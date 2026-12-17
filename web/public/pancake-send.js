@@ -3,8 +3,8 @@
 // (this month + the last 3 months) and hands them to the Telesales Portal.
 // Only call counts and talk time are read; nothing in Pancake is changed.
 (async () => {
-  const PORTAL_ORIGIN = 'https://cedgawala-cody.github.io';
-  const PORTAL_URL = PORTAL_ORIGIN + '/telesales-portal/#/report';
+  const PORTAL_ORIGIN = 'https://telesales-portal.github.io';
+  const PORTAL_URL = PORTAL_ORIGIN + '/#/report';
   const BUSINESS_ID = 5490; // Karofi Philippines call center in Pancake
 
   const box = document.createElement('div');
