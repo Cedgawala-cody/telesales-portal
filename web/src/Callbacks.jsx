@@ -12,6 +12,34 @@ const RESULTS = [['Purchased', 'good'], ['Already purchased', 'good'], ['Unconta
 const FILTER_RESULTS = [['For service', ''], ['Taking care', '']];
 // The "Odoo → Pancake Call" browser extension marks the page when it is installed; it then sends Call clicks to Pancake
 const hasPancake = () => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-pancake-call');
+const PANCAKE_URL = 'https://crm.pancake.vn/workspace/129';
+
+// Philippine numbers as Pancake's dialer expects them: 09XXXXXXXXX
+function dialNumber(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('63') && d.length === 12) d = d.slice(2);
+  else if (d.startsWith('0') && d.length === 11) d = d.slice(1);
+  return d.length === 10 ? '0' + d : String(raw || '').replace(/[^\d+]/g, '');
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall back below */ }
+  try {
+    const t = document.createElement('textarea');
+    t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy'); t.remove(); return ok;
+  } catch { return false; }
+}
+// Switch to the Pancake tab this portal opened before (without reloading it), or open a new one
+function openPancake() {
+  let w = null;
+  try { w = window.open('', 'pancake-crm'); } catch { w = null; }
+  if (!w) { window.open(PANCAKE_URL, '_blank'); return; }
+  let blank = false;
+  try { blank = w.location.href === 'about:blank'; } catch { blank = false; } // other site = Pancake already open
+  if (blank) w.location.href = PANCAKE_URL;
+  try { w.focus(); } catch { /* ignore */ }
+}
 const nowHM = () => { const d = new Date(Date.now() + 8 * 3600e3); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
 const nextHour = () => { const d = new Date(Date.now() + 8 * 3600e3 + 3600e3); return todayStr() + 'T' + String(Math.min(d.getUTCHours(), 17)).padStart(2, '0') + ':00'; };
 
@@ -29,6 +57,15 @@ export default function Callbacks({ schema, api }) {
   const [sel, setSel] = useState(null);
   const [error, setError] = useState('');
   const [sheetMsg, setSheetMsg] = useState(null);
+  const [copied, setCopied] = useState('');
+  useEffect(() => { if (!copied) return undefined; const t = setTimeout(() => setCopied(''), 6000); return () => clearTimeout(t); }, [copied]);
+  // Call: copy the number, then switch to Pancake so the agent can paste it in the dialer
+  const callViaPancake = async (phone) => {
+    const n = dialNumber(phone);
+    const ok = await copyText(n);
+    setCopied(ok ? 'Copied ' + n + ' — paste it in the Pancake dialer (Ctrl+V)' : 'Could not copy. The number is ' + n);
+    openPancake();
+  };
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(nextHour());
   const [note, setNote] = useState('');
@@ -94,7 +131,7 @@ export default function Callbacks({ schema, api }) {
       setForm(null); setTab(String(form.Due).slice(0, 10) <= today ? 'today' : 'upcoming'); setSel(r.ID);
     });
   };
-  const pick = (c) => { setSheetMsg(null); setSel(c.ID); setNote(c.Note || ''); setAgain(nextHour()); setForm(null); };
+  const pick = (c) => { setSheetMsg(null); setCopied(''); setSel(c.ID); setNote(c.Note || ''); setAgain(nextHour()); setForm(null); };
 
   const tabs = [['today', 'Due today', groups.today.length], ['overdue', 'Overdue', groups.overdue.length], ['upcoming', 'Upcoming', groups.upcoming.length], ['done', 'Done (7 days)', groups.done.length]];
   if (who) tabs.push(['suggest', 'To schedule', suggestions.length]);
@@ -158,10 +195,13 @@ export default function Callbacks({ schema, api }) {
                 {quoteOf(current) && <div>{quoteOf(current).Products}</div>}
               </div>
               <div className="cbq-actions">
-                {current.Phone && <a className="btn-red" href={'tel:' + String(current.Phone).replace(/[^\d+]/g, '')}><Icon name="phone" size={16} />{hasPancake() ? 'Call with Pancake' : 'Call'}</a>}
-                {current.Phone && <button className="btn-ghost" onClick={() => navigator.clipboard && navigator.clipboard.writeText(current.Phone)}>Copy number</button>}
+                {current.Phone && (hasPancake()
+                  ? <a className="btn-red" href={'tel:' + dialNumber(current.Phone)}><Icon name="phone" size={16} />Call with Pancake</a>
+                  : <button className="btn-red" onClick={() => callViaPancake(current.Phone)}><Icon name="phone" size={16} />Call in Pancake</button>)}
+                {current.Phone && <button className="btn-ghost" onClick={async () => setCopied(await copyText(dialNumber(current.Phone)) ? 'Copied ' + dialNumber(current.Phone) : 'Copy failed')}>Copy number</button>}
                 {quoteOf(current) && <a className="btn-ghost" href={ODOO + quoteOf(current)['Odoo ID']} target="_blank" rel="noreferrer">Open in Odoo</a>}
               </div>
+              {copied && <div className="cbq-copied">{copied}</div>}
               <label className="cbq-note">Note<textarea rows="3" value={note} onChange={(e) => setNote(e.target.value)} /></label>
               {current.Status === 'Done' ? (
                 <div className="btn-row"><button className="btn-ghost" onClick={reopen} disabled={busy}>Reopen</button><button className="btn-ghost" onClick={del} disabled={busy}><Icon name="trash" size={16} />Delete</button></div>
