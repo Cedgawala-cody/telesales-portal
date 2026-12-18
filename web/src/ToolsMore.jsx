@@ -17,7 +17,26 @@ body{font-family:Inter,system-ui,sans-serif}
 .wrap{max-width:none!important;padding:0 0 30px!important;margin:0!important}
 .pagehead{display:none!important}
 .card{border-radius:16px}
-@media print{.wrap{padding:0!important}}
+/* Karofi / Livotec brand picker */
+.q-brands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.q-brand{position:relative;display:flex;align-items:center;gap:14px;min-width:0;padding:14px 18px;border-radius:16px;border:1.5px solid #1c2f4d;background:#0b1424;color:#c4ccd7;
+  font:inherit;font-size:18px;font-weight:800;text-align:left;cursor:pointer;overflow:hidden;transition:transform .18s cubic-bezier(.22,.8,.24,1),border-color .2s,background .2s,box-shadow .2s}
+.q-brand:hover{transform:translateY(-2px);border-color:#2a4b78;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.q-brand:active{transform:scale(.98)}
+.q-brand i{flex:none;width:40px!important;height:40px!important;border-radius:12px!important;display:grid;place-items:center;box-shadow:inset 0 0 0 2px rgba(255,255,255,.12)}
+.q-brand i::after{content:'';width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.9)}
+.q-brand span{display:flex;flex-direction:column;gap:2px;line-height:1.15}
+.q-brand small{display:block;font-weight:500;font-size:12.5px;color:#8fa3bf;letter-spacing:0}
+.q-brand::after{content:'';position:absolute;right:16px;top:50%;width:20px;height:20px;margin-top:-10px;border-radius:50%;border:2px solid #2a3f60;transition:all .2s}
+.q-brand.on{color:#fff}
+.q-brand.on small{color:#b9cbe0}
+.q-brand.on::after{border-color:currentColor;background:radial-gradient(circle,#fff 0 4px,transparent 5px)}
+.q-brand[data-b="karofi"].on{border-color:#0096D7;background:linear-gradient(135deg,#0c3352,#0b1424 75%);box-shadow:0 0 0 3px rgba(0,150,215,.18)}
+.q-brand[data-b="karofi"].on::after{background:radial-gradient(circle,#fff 0 4px,#0096D7 5px);border-color:#0096D7}
+.q-brand[data-b="livotec"].on{border-color:#14b8a6;background:linear-gradient(135deg,#0b3a3a,#0b1424 75%);box-shadow:0 0 0 3px rgba(20,184,166,.18)}
+.q-brand[data-b="livotec"].on::after{background:radial-gradient(circle,#fff 0 4px,#14b8a6 5px);border-color:#14b8a6}
+@media (max-width:640px){.q-brands{grid-template-columns:1fr}}
+@media print{.wrap{padding:0!important}#view-quote .q-brands{display:none!important}}
 `;
 
 function buildDoc(r) {

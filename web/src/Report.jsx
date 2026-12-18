@@ -69,8 +69,11 @@ function ShareBar({ value, color }) {
   return <div className="share-bar"><i style={{ width: Math.max(0, Math.min(100, value)) + '%', background: color }} /></div>;
 }
 
-/* ---------------- bar chart (SVG) ---------------- */
-function BarChart({ bars, series, fmt = short, height = 260 }) {
+/* ---------------- bar chart (SVG) with a hover card ----------------
+   A bar can carry `breakdown`: { title, rows: [{ name, value, sub }] } — shown when hovering it,
+   e.g. which agents made up that day's revenue. */
+function BarChart({ bars, series, fmt = short, height = 260, rowFmt = peso }) {
+  const [hover, setHover] = useState(null);
   const W = 1000, H = height, padL = 64, padB = 34, padT = 12;
   const totals = bars.map((b) => sum(series, (s) => num(b.values[s.key])));
   const max = Math.max(1, ...totals);
@@ -80,26 +83,53 @@ function BarChart({ bars, series, fmt = short, height = 260 }) {
   const plotW = W - padL - 10, plotH = H - padB - padT;
   const bw = plotW / Math.max(1, bars.length);
   const every = Math.ceil(bars.length / 16);
+  const hb = hover != null ? bars[hover] : null;
+  const hx = hover != null ? ((padL + hover * bw + bw / 2) / W) * 100 : 0;
   return (
-    <svg viewBox={"0 0 " + W + " " + H} className="bar-chart" role="img">
-      {[0, 1, 2, 3, 4].map((i) => {
-        const y = padT + plotH - (plotH * i) / 4;
-        return (<g key={i}><line x1={padL} x2={W - 10} y1={y} y2={y} className="grid" /><text x={padL - 8} y={y + 4} textAnchor="end" className="axis">{fmt((top * i) / 4)}</text></g>);
-      })}
-      {bars.map((b, i) => {
-        let y = padT + plotH; const x = padL + i * bw + bw * 0.18; const w = bw * 0.64;
-        return (
-          <g key={i} opacity={b.faded ? 0.55 : 1}>
-            <title>{b.title || b.label}: {series.map((s) => (series.length > 1 ? s.name + ' ' : '') + fmt(num(b.values[s.key]))).join(', ')}</title>
-            {series.map((s) => {
-              const h = (num(b.values[s.key]) / top) * plotH; y -= h;
-              return h > 0 ? <rect key={s.key} x={x} y={y} width={w} height={h} fill={s.color} rx="2" /> : null;
-            })}
-            {i % every === 0 && <text x={x + w / 2} y={H - 12} textAnchor="middle" className="axis">{b.label}</text>}
-          </g>
-        );
-      })}
-    </svg>
+    <div className="bar-wrap" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={"0 0 " + W + " " + H} className="bar-chart" role="img">
+        {[0, 1, 2, 3, 4].map((i) => {
+          const y = padT + plotH - (plotH * i) / 4;
+          return (<g key={i}><line x1={padL} x2={W - 10} y1={y} y2={y} className="grid" /><text x={padL - 8} y={y + 4} textAnchor="end" className="axis">{fmt((top * i) / 4)}</text></g>);
+        })}
+        {bars.map((b, i) => {
+          let y = padT + plotH; const x = padL + i * bw + bw * 0.18; const w = bw * 0.64;
+          return (
+            <g key={i} opacity={b.faded ? 0.55 : 1} className={'bar-col' + (hover === i ? ' on' : '')}
+              onMouseEnter={() => setHover(i)} onClick={() => setHover(hover === i ? null : i)}>
+              <rect x={padL + i * bw} y={padT} width={bw} height={plotH} className="bar-hit" />
+              {series.map((s) => {
+                const h = (num(b.values[s.key]) / top) * plotH; y -= h;
+                return h > 0 ? <rect key={s.key} x={x} y={y} width={w} height={h} fill={s.color} rx="2" /> : null;
+              })}
+              {i % every === 0 && <text x={x + w / 2} y={H - 12} textAnchor="middle" className="axis">{b.label}</text>}
+            </g>
+          );
+        })}
+      </svg>
+      {hb && (
+        <div className={'bar-tip' + (hx > 62 ? ' left' : '')} style={{ left: hx + '%' }}>
+          <b className="bt-title">{hb.title || hb.label}</b>
+          <div className="bt-series">
+            {series.map((s) => (
+              <span key={s.key}><i style={{ background: s.color }} />{series.length > 1 ? s.name : 'Total'} <b>{rowFmt(num(hb.values[s.key]))}</b></span>
+            ))}
+          </div>
+          {hb.breakdown && hb.breakdown.rows.length > 0 && (
+            <>
+              <div className="bt-head">{hb.breakdown.title}</div>
+              <ul className="bt-rows">
+                {hb.breakdown.rows.slice(0, 10).map((r) => (
+                  <li key={r.name}><span className="bt-name">{r.name}</span><b>{rowFmt(r.value)}</b>{r.sub && <small>{r.sub}</small>}</li>
+                ))}
+                {hb.breakdown.rows.length > 10 && <li className="bt-more">+ {hb.breakdown.rows.length - 10} more</li>}
+              </ul>
+            </>
+          )}
+          {hb.breakdown && !hb.breakdown.rows.length && <div className="bt-head">No orders</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -233,7 +263,14 @@ function Overview({ data, P }) {
     : Array.from({ length: days }, (_, i) => { const d = addDays(P.start, i); return { label: d === P.start || parse(d)[2] === 1 ? dayLabel(d) : String(parse(d)[2]), title: dayLabel(d), start: d, end: d }; });
   const bars = buckets.map((b) => {
     const l = all.filter((x) => inRange(x.date, b.start, b.end));
-    return { label: b.label, title: b.title, n: l.length, values: Object.fromEntries(['Sales Order', 'Waiting Release', 'Rejected'].map((st) => [st, sum(l.filter((x) => x.status === st), (x) => x.total)])) };
+    const rows = Object.entries(groupBy(l, (x) => x.agent)).map(([name, ol]) => {
+      const ok = ol.filter((x) => x.status !== 'Rejected'), rej = ol.filter((x) => x.status === 'Rejected');
+      const bits = [ok.length + ' order' + (ok.length === 1 ? '' : 's')];
+      ['Sales Order', 'Waiting Release'].forEach((st) => { const n = ok.filter((x) => x.status === st).length; if (n && n !== ok.length) bits.push(n + ' ' + st); });
+      if (rej.length) bits.push(rej.length + ' rejected (' + short(sum(rej, (x) => x.total)) + ')');
+      return { name, value: sum(ok, (x) => x.total), sub: bits.join(' · ') };
+    }).sort((x, y) => y.value - x.value);
+    return { label: b.label, title: b.title, n: l.length, breakdown: { title: 'By agent', rows }, values: Object.fromEntries(['Sales Order', 'Waiting Release', 'Rejected'].map((st) => [st, sum(l.filter((x) => x.status === st), (x) => x.total)])) };
   });
   const best = bars.reduce((b, x) => (sum(Object.values(x.values), Number) > sum(Object.values(b?.values || {}), Number) ? x : b), null);
   const bestTotal = best ? sum(Object.values(best.values), Number) : 0;
@@ -482,7 +519,13 @@ function Trends({ data, today, monthOpts }) {
   const fmt = units ? (v) => qty(v).toLocaleString() : peso;
   const val = (list, b, end) => sum(list.filter((x) => inRange(x.date, b.start, end || b.end)), (x) => x.v);
 
-  const bars = buckets.map((b) => ({ label: b.label, title: rangeLabel(b.start, b.end), faded: b.start <= today && b.end > today, values: { t: val(items, b) } }));
+  const byTitle = { teams: 'By sales team', agents: 'By agent', products: 'By product category' }[by];
+  const bars = buckets.map((b) => {
+    const inB = items.filter((x) => inRange(x.date, b.start, b.end));
+    const rows = Object.entries(groupBy(inB, (x) => x.key)).map(([name, l]) => ({ name, value: sum(l, (x) => x.v), sub: !units && by !== 'products' ? l.length + ' order' + (l.length === 1 ? '' : 's') : '' }))
+      .filter((r) => r.value).sort((x, y) => y.value - x.value);
+    return { label: b.label, title: rangeLabel(b.start, b.end), faded: b.start <= today && b.end > today, values: { t: val(items, b) }, breakdown: { title: byTitle, rows } };
+  });
   const keys = Object.entries(groupBy(items.filter((x) => x.date >= buckets[0]?.start && x.date <= buckets[buckets.length - 1]?.end), (x) => x.key))
     .map(([k, l]) => ({ k, total: sum(l, (x) => x.v), cells: buckets.map((b) => val(l, b)) })).sort((a, b) => b.total - a.total);
 
@@ -510,7 +553,7 @@ function Trends({ data, today, monthOpts }) {
       </div>
       <div className="card pad">
         <SectionTitle right={note}>Total {units ? 'units' : 'sales'} by {mode === 'week' ? 'week' : 'month'}</SectionTitle>
-        <BarChart bars={bars} series={[{ key: 't', name: 'Total', color: 'var(--red)' }]} fmt={units ? (v) => String(Math.round(v)) : short} />
+        <BarChart bars={bars} series={[{ key: 't', name: 'Total', color: 'var(--red)' }]} fmt={units ? (v) => String(Math.round(v)) : short} rowFmt={units ? (v) => qty(v).toLocaleString() + ' units' : peso} />
       </div>
       <div className="card table-wrap">
         <table className="trend-table">
