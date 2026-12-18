@@ -275,6 +275,8 @@ function route_(req) {
     case 'leadsIntake': return leadsIntake_(user);
     case 'myDay': return myDay_(user, p.agent);
     case 'callbackResult': return withLock_(() => callbackResult_(user, p));
+    case 'toolRoutes': return toolRoutes_(p.origin, p.destination);
+    case 'toolStores': return toolStores_(p.location, p.perBrand);
     case 'importFbLeads':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importFbLeads_(p.page, p.rows, p.fileName);
@@ -955,6 +957,187 @@ function filterLeads_(user) {
     ]);
   }
   return { rows: rows, readAt: now_(), sheetUrl: isAdmin ? 'https://docs.google.com/spreadsheets/d/' + FILTER_LEADS_ID + '/edit' : '' };
+}
+
+/* =====================================================================
+ * TELESALES TOOLS — Surcharge Calculator + Nearest Store Finder
+ * (moved from the old "Telesales Tools" Apps Script app)
+ * ===================================================================== */
+// Store list for the Nearest Store finder. q = what Google Maps searches to pin the store.
+// To add a store, copy a line and edit it, then save and deploy a new version.
+var TOOL_STORES = [
+  // ---------------- KAROFI ----------------
+  { brand: 'Karofi', name: 'Greenhills Mall', type: 'Kiosk', address: 'Lower Ground, Greenhills Shopping Center, Ortigas Ave., San Juan, 1503, Metro Manila', q: 'Greenhills Shopping Center, Ortigas Ave, San Juan, Metro Manila' },
+  { brand: 'Karofi', name: 'Lucky Chinatown Mall', type: 'Kiosk', address: 'Lower Ground, Lucky Chinatown Mall, Reina Regente St, Binondo, Manila, 1006 Metro Manila', q: 'Lucky Chinatown Mall, Reina Regente St, Binondo, Manila' },
+  { brand: 'Karofi', name: 'Eastwood Mall', type: 'Inline', address: 'Basement 1, Eastwood Mall, Eastwood City, Bagumbayan, Quezon City', q: 'Eastwood Mall, Eastwood City, Bagumbayan, Quezon City' },
+  { brand: 'Karofi', name: 'SM City Fairview', type: 'Inline', address: 'Lower Ground, SM City Fairview, 2 Quirino Hwy, Novaliches, Quezon City, Metro Manila', q: 'SM City Fairview, Quirino Highway, Novaliches, Quezon City' },
+  { brand: 'Karofi', name: 'SM City Grand Central', type: 'Kiosk', address: '4th Level, SM City Grand Central, Rizal Ave. Extension Cor. Bustamente St. Caloocan City', q: 'SM City Grand Central, Rizal Avenue Extension, Caloocan City' },
+  { brand: 'Karofi', name: 'Festival Mall', type: 'Kiosk', address: 'Upper Ground Floor, East Wing of Festival Mall, Filinvest City, Alabang Muntinlupa City', q: 'Festival Mall, Filinvest City, Alabang, Muntinlupa City' },
+  { brand: 'Karofi', name: 'Estancia Mall', type: 'Kiosk', address: 'Third Level, Estancia East Wing, Capitol Commons, 1605 Meralco Ave, Ortigas Center, Pasig, 1605 Metro Manila', q: 'Estancia Mall, Capitol Commons, Meralco Ave, Pasig' },
+  { brand: 'Karofi', name: 'Ayala Malls Cloverleaf', type: 'Kiosk', address: 'Level 3, CK3-8, A. Bonifacio Ave, Quezon City, 1115 Metro Manila', q: 'Ayala Malls Cloverleaf, A. Bonifacio Ave, Balintawak, Quezon City' },
+  { brand: 'Karofi', name: 'Ayala Malls Fairview Terraces', type: 'Kiosk', address: 'Lower Ground Floor, Barangay corner, Quirino Highway, Maligaya St, Novaliches, Quezon City, 1118 Metro Manila', q: 'Ayala Malls Fairview Terraces, Quirino Highway, Novaliches, Quezon City' },
+  { brand: 'Karofi', name: 'Vista Mall Taguig', type: 'Kiosk', address: 'Lower Ground, Vista Mall Taguig, 1637 Camella Taguig Rd, Taguig, 1637 Metro Manila', q: 'Vista Mall Taguig, Taguig City' },
+  { brand: 'Karofi', name: 'SM City North Edsa', type: 'Inline', address: 'Lower Ground Floor, iZone Building, North Avenue, corner Epifanio de los Santos Ave, Quezon City, 1100 Metro Manila', q: 'SM City North EDSA, North Avenue, Quezon City' },
+  { brand: 'Karofi', name: 'SM BF Parañaque', type: 'Kiosk', address: 'Level 3, Dr. A. Santos Avenue (Sucat Road) corner President Avenue, BF Homes, Parañaque City, Metro Manila', q: 'SM City BF Parañaque, Dr. A. Santos Avenue, Parañaque' },
+  { brand: 'Karofi', name: 'SM Araneta Cubao', type: 'Kiosk', address: 'SM Araneta City, Gen Aguinaldo Ave Cor P. Tuazon Blvd Socorro Cubao Quezon City Metro Manila 1109', q: 'SM City Araneta, Cubao, Quezon City' },
+  { brand: 'Karofi', name: 'SM Sucat', type: 'Kiosk', address: '2nd Floor Bldg A SM City Sucat, Dr. Santos A. Avenue, San Dionisio, Parañaque City, Metro Manila', q: 'SM City Sucat, Dr. A. Santos Avenue, San Dionisio, Parañaque' },
+  { brand: 'Karofi', name: 'SM Manila', type: 'Inline', address: 'Level 3, Natividad Almeda-Lopez corner A. Villegas and San Marcelino Streets, SM City Manila, NCR', q: 'SM City Manila, San Marcelino St, Ermita, Manila' },
+  { brand: 'Karofi', name: 'SM Megamall', type: 'Kiosk', address: 'Level 2, Bridgeway, EDSA corner Doña Julia Vargas, Ortigas Center, Mandaluyong City, Metro Manila', q: 'SM Megamall, EDSA, Ortigas Center, Mandaluyong' },
+  { brand: 'Karofi', name: 'Robinsons Place Manila', type: 'Kiosk', address: 'Level 2, Padre Faura Wing, Pedro Gil corner Adriatico Street, Ermita, Manila', q: 'Robinsons Place Manila, Pedro Gil St, Ermita, Manila' },
+  { brand: 'Karofi', name: 'Ayala Malls TriNoma', type: 'Kiosk', address: 'Level 1, 1CK-041, EDSA, cor North Ave, Quezon City, Metro Manila', q: 'TriNoma Mall, EDSA corner North Avenue, Quezon City' },
+  { brand: 'Karofi', name: 'Uptown Mall', type: 'Kiosk', address: 'Basement 1, One Uptown Residence, Bonifacio Global City, Taguig, Metro Manila', q: 'Uptown Mall, Bonifacio Global City, Taguig' },
+  { brand: 'Karofi', name: 'SM Center Muntinlupa', type: 'Kiosk', address: 'Lower Ground, SM Center Muntinlupa, National Rd., Brgy. Tunasan, Muntinlupa City 1770', q: 'SM Center Muntinlupa, National Road, Tunasan, Muntinlupa' },
+  { brand: 'Karofi', name: 'Ayala Malls Manila Bay', type: '', address: 'Diosdado Macapagal Blvd. corner Aseana Ave, Aseana City, Tambo, Parañaque, 1701 Metro Manila', q: 'Ayala Malls Manila Bay, Aseana City, Parañaque' },
+  { brand: 'Karofi', name: 'SM City Valenzuela', type: 'Kiosk', address: 'LGF MacArthur Highway, Barangay Karuhatan, Valenzuela City, Metro Manila', q: 'SM City Valenzuela, MacArthur Highway, Karuhatan, Valenzuela' },
+  { brand: 'Karofi', name: 'SM Sangandaan', type: 'Kiosk', address: 'LGF Marcelo H. Del Pilar St. corner Samson Road, Brgy. 003, Sangandaan, Caloocan City, 1408 Metro Manila', q: 'SM City Sangandaan, Samson Road, Caloocan City' },
+  { brand: 'Karofi', name: 'Farmers Mall', type: 'Kiosk', address: 'Upper Ground Floor, New Farmers Plaza, Araneta Center, Cubao, Quezon City, 1109 Metro Manila', q: 'Farmers Plaza, Araneta City, Cubao, Quezon City' },
+  { brand: 'Karofi', name: 'SM Bicutan', type: 'Kiosk', address: 'Building A, Lower Ground Floor, SM Bicutan, 1700 Doña Soledad Ave, Parañaque, 1709 Metro Manila', q: 'SM City Bicutan, Doña Soledad Avenue, Parañaque' },
+  { brand: 'Karofi', name: 'SM Southmall', type: 'Inline', address: 'Alabang - Zapote Road, Almanza Uno, Las Piñas City, 1750 Metro Manila', q: 'SM Southmall, Alabang-Zapote Road, Las Piñas' },
+  { brand: 'Karofi', name: 'Ayala Malls Feliz', type: 'Kiosk', address: '3rd Flr. Ayala Malls Feliz, Amang Rodriguez corner J.P. Rizal St., Brgy. Dela Paz, Pasig City', q: 'Ayala Malls Feliz, Marcos Highway, Dela Paz, Pasig' },
+  { brand: 'Karofi', name: 'San Lorenzo Place Mall', type: 'Inline', address: 'Second Floor, Chino Roces Ave, Makati City, Metro Manila', q: 'San Lorenzo Place, Chino Roces Avenue, Makati' },
+  { brand: 'Karofi', name: 'Forbes Town Mall', type: 'Kiosk', address: 'Second Floor, Bellagio 2, 2-3 Forbestown Rd, Makati City, Metro Manila', q: 'Bellagio 2, Forbestown Road, Bonifacio Global City, Taguig' },
+  { brand: 'Karofi', name: 'Fishermall Quezon Ave', type: 'Kiosk', address: 'Second Floor, Quezon Avenue, Corner Roosevelt Avenue, Quezon City', q: 'Fisher Mall, Quezon Avenue corner Roosevelt Avenue, Quezon City' },
+  { brand: 'Karofi', name: 'Ayala Park Triangle', type: 'Kiosk', address: 'Fourth floor, 32nd Street corner 11th Avenue, Bonifacio Global City (BGC), Taguig City, Metro Manila', q: 'Park Triangle, 32nd Street corner 11th Avenue, Bonifacio Global City, Taguig' },
+  { brand: 'Karofi', name: 'SM Marikina', type: 'Inline', address: 'Ground Floor, 1801 Marikina-Infanta Highway (Marcos Highway), Barangay Calumpang, Marikina City', q: 'SM City Marikina, Marcos Highway, Calumpang, Marikina' },
+  { brand: 'Karofi', name: 'Ayala Malls The 30th', type: 'Inline', address: 'Lower Ground Floor, 30 Meralco Avenue, Barangay Ugong, Pasig City', q: 'Ayala Malls The 30th, Meralco Avenue, Pasig' },
+  { brand: 'Karofi', name: 'Greenhouse at Village Square Alabang', type: 'Kiosk', address: 'Ground floor, Don Mariano Lim Compound, Concha Cruz Dr, Las Piñas', q: 'Village Square, Concha Cruz Drive, Almanza, Las Piñas' },
+
+  // ---------------- LIVOTEC ----------------
+  { brand: 'Livotec', name: 'Ayala Malls The 30th', type: 'Kiosk', address: 'Lower Ground, 30 Meralco Avenue, Ortigas Center, Pasig City', q: 'Ayala Malls The 30th, Meralco Avenue, Pasig' },
+  { brand: 'Livotec', name: 'Ali Mall', type: 'Kiosk', address: 'Ground Floor, P. Tuazon Blvd, Quezon City', q: 'Ali Mall, P. Tuazon Boulevard, Cubao, Quezon City' },
+  { brand: 'Livotec', name: 'Farmers Plaza', type: 'Kiosk', address: 'Level 2, Araneta City, Socorro, Cubao, Quezon City', q: 'Farmers Plaza, Araneta City, Cubao, Quezon City' },
+  { brand: 'Livotec', name: 'Vista Mall Las Piñas', type: 'Kiosk', address: 'Ground Floor, Alabang Zapote Road, Pamplona Dos, Las Piñas', q: 'Vista Mall Las Piñas, Alabang-Zapote Road, Pamplona Dos, Las Piñas' },
+  { brand: 'Livotec', name: 'Wilcon City Center', type: 'Kiosk', address: 'Ground Floor, 121 Visayas Ave, Project 6, Quezon City', q: 'Wilcon City Center, 121 Visayas Avenue, Project 6, Quezon City' },
+  { brand: 'Livotec', name: 'Fisher Mall Malabon', type: 'Kiosk', address: '2nd Mezzanine Floor, C-4 Road cor. Dagat-Dagatan Ave, Longos, Malabon', q: 'Fisher Mall Malabon, C-4 Road, Longos, Malabon' },
+  { brand: 'Livotec', name: 'Sta. Lucia East Mall', type: 'Kiosk', address: '3rd Floor, Marcos Highway cor. Imelda Ave, San Isidro, Cainta, Rizal', q: 'Sta. Lucia East Grand Mall, Marcos Highway, Cainta, Rizal' },
+
+  // ---------------- WILCON ----------------
+  { brand: 'Wilcon', name: 'Wilcon Commonwealth', type: '', address: '16 Commonwealth Ave, 1121 Quezon City', q: 'Wilcon Depot Commonwealth, 16 Commonwealth Avenue, Quezon City' },
+  { brand: 'Wilcon', name: 'Wilcon Balintawak', type: '', address: '1274 EDSA Balintawak, Quezon City', q: 'Wilcon Depot Balintawak, 1274 EDSA, Quezon City' },
+  { brand: 'Wilcon', name: 'Wilcon Quezon Ave', type: '', address: '24 Quezon Ave, 1113 Quezon City', q: 'Wilcon Depot Quezon Avenue, 24 Quezon Avenue, Quezon City' },
+  { brand: 'Wilcon', name: 'Wilcon Libis', type: '', address: '90 E. Rodriguez Jr. Ave, Ugong Norte, Quezon City', q: 'Wilcon Depot, 90 E. Rodriguez Jr. Avenue, Ugong Norte, Quezon City' },
+  { brand: 'Wilcon', name: 'Wilcon Marcos Highway', type: '', address: 'Marcos Hi-way, Brgy. Mayamot, Antipolo City', q: 'Wilcon Depot Marcos Highway, Mayamot, Antipolo' },
+  { brand: 'Wilcon', name: 'Wilcon San Isidro', type: '', address: 'Lot 2-A Brgy. San Isidro, Antipolo City, Rizal', q: 'Wilcon Depot San Isidro, Antipolo, Rizal' },
+  { brand: 'Wilcon', name: 'Wilcon IT Hub Makati', type: '', address: 'Chino Roces Avenue, Brgy. Bangkal, Makati City', q: 'Wilcon IT Hub, Chino Roces Avenue, Bangkal, Makati' },
+  { brand: 'Wilcon', name: 'Wilcon Filinvest', type: '', address: 'B29 Alabang Zapote Rd. cor. Bridgeway Ave., Filinvest Corporate City, Muntinlupa City', q: 'Wilcon Depot Filinvest, Bridgeway Avenue, Filinvest City, Muntinlupa' },
+  { brand: 'Wilcon', name: 'Wilcon Alabang (Las Piñas)', type: '', address: '8003 Real St., Alabang Zapote Road, Almanza Uno, Las Piñas', q: 'Wilcon Depot Alabang, Real Street, Alabang-Zapote Road, Las Piñas' }
+];
+var TOOL_BRANDS = ['Karofi', 'Livotec', 'Wilcon'];
+
+function toolCacheKey_(prefix, text) {
+  return prefix + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(text).toLowerCase()));
+}
+
+/** Surcharge: every driving route Google suggests between two places. */
+function toolRoutes_(origin, destination) {
+  origin = String(origin || '').trim();
+  destination = String(destination || '').trim();
+  if (!origin || !destination) throw new Error('Enter both locations.');
+  const cache = CacheService.getScriptCache();
+  const key = toolCacheKey_('tr_', origin + '|' + destination);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const dir = Maps.newDirectionFinder().setOrigin(origin).setDestination(destination)
+    .setMode(Maps.DirectionFinder.Mode.DRIVING).setAlternatives(true).setRegion('ph').setLanguage('en').getDirections();
+  if (dir.status !== 'OK' || !dir.routes || !dir.routes.length) {
+    throw new Error({ NOT_FOUND: 'Google Maps couldn’t find one of the locations. Try adding the barangay or city.',
+      ZERO_RESULTS: 'Google Maps found no driving route between these places.' }[dir.status] || ('Google Maps returned: ' + dir.status));
+  }
+  const leg0 = dir.routes[0].legs[0];
+  const out = {
+    from: leg0.start_address, to: leg0.end_address,
+    routes: dir.routes.map(r => ({ km: r.legs[0].distance.value / 1000, sec: r.legs[0].duration.value, via: r.summary || '' }))
+      .sort((a, b) => a.km - b.km)
+  };
+  cache.put(key, JSON.stringify(out), 21600);
+  return out;
+}
+
+/** Store pins: looked up on Google Maps once, then kept in Script Properties. */
+function toolPinKey_(s) { return 'tpin_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s.brand + '|' + s.q)); }
+function toolPins_() {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const pins = {}, save = {};
+  let geo = null;
+  TOOL_STORES.forEach(s => {
+    const k = toolPinKey_(s);
+    if (all[k]) { pins[k] = JSON.parse(all[k]); return; }
+    geo = geo || Maps.newGeocoder().setRegion('ph').setLanguage('en');
+    try {
+      const g = geo.geocode(s.q);
+      if (g.status === 'OK' && g.results.length) {
+        const r = g.results[0];
+        pins[k] = { lat: r.geometry.location.lat, lng: r.geometry.location.lng, addr: r.formatted_address };
+        save[k] = JSON.stringify(pins[k]);
+      }
+    } catch (e) { /* retried next time */ }
+  });
+  if (Object.keys(save).length) props.setProperties(save);
+  return pins;
+}
+function toolKm_(a, b) {
+  const R = 6371, t = Math.PI / 180, dLat = (b.lat - a.lat) * t, dLng = (b.lng - a.lng) * t;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function toolDrive_(origin, s) {
+  const cache = CacheService.getScriptCache();
+  const key = toolCacheKey_('td_', origin.lat.toFixed(4) + ',' + origin.lng.toFixed(4) + '|' + s.lat + ',' + s.lng);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  try {
+    const dir = Maps.newDirectionFinder().setOrigin(origin.lat, origin.lng).setDestination(s.lat, s.lng)
+      .setMode(Maps.DirectionFinder.Mode.DRIVING).setAlternatives(true).setRegion('ph').getDirections();
+    if (dir.status !== 'OK' || !dir.routes.length) return null;
+    let best = null;
+    dir.routes.forEach(r => { const l = r.legs[0]; if (!best || l.distance.value < best.m) best = { m: l.distance.value, sec: l.duration.value }; });
+    const res = { km: best.m / 1000, sec: best.sec };
+    cache.put(key, JSON.stringify(res), 21600);
+    return res;
+  } catch (e) { return null; }
+}
+
+/** Store Finder: nearest stores of each brand by real driving distance. */
+function toolStores_(location, perBrand) {
+  location = String(location || '').trim();
+  if (!location) throw new Error('Enter the customer’s location.');
+  const show = Math.min(5, Math.max(1, Number(perBrand) || 3));
+  const cache = CacheService.getScriptCache();
+  const key = toolCacheKey_('tn_' + show + '_', location);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const geo = Maps.newGeocoder().setRegion('ph').setLanguage('en');
+  let origin, label;
+  const m = location.match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/);
+  if (m) {
+    origin = { lat: +m[1], lng: +m[2] };
+    const rev = geo.reverseGeocode(origin.lat, origin.lng);
+    label = rev.results && rev.results.length ? rev.results[0].formatted_address : location;
+  } else {
+    const g = geo.geocode(location);
+    if (g.status !== 'OK' || !g.results.length) throw new Error('Google Maps couldn’t find “' + location + '”. Try adding the barangay or city.');
+    origin = { lat: g.results[0].geometry.location.lat, lng: g.results[0].geometry.location.lng };
+    label = g.results[0].formatted_address;
+  }
+  const pins = toolPins_();
+  const out = { customer: { text: location, address: label, lat: origin.lat, lng: origin.lng }, brands: {}, unpinned: [] };
+  TOOL_BRANDS.forEach(brand => {
+    let list = [];
+    TOOL_STORES.forEach(s => {
+      if (s.brand !== brand) return;
+      const p = pins[toolPinKey_(s)];
+      if (!p) { out.unpinned.push(s.brand + ' ' + s.name); return; }
+      list.push({ brand: s.brand, name: s.name, type: s.type, address: s.address, q: s.q, lat: p.lat, lng: p.lng, straightKm: toolKm_(origin, p) });
+    });
+    list.sort((a, b) => a.straightKm - b.straightKm);
+    list = list.slice(0, show + 1);
+    list.forEach(s => { const d = toolDrive_(origin, s); s.km = d ? d.km : null; s.sec = d ? d.sec : null; });
+    list.sort((a, b) => (a.km == null ? a.straightKm * 1.5 : a.km) - (b.km == null ? b.straightKm * 1.5 : b.km));
+    out.brands[brand] = list.slice(0, show);
+  });
+  cache.put(key, JSON.stringify(out), 21600);
+  return out;
 }
 
 /* Callback Queue → FILTER LEADS: logging a result on a callback that came from
