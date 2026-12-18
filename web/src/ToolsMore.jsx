@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { promoForQuote } from './Promos.jsx';
-import { Loader } from './ui.jsx';
+import { Loader, Spin } from './ui.jsx';
 
 /* ---------------- Quotation Maker + Customer Information Form ----------------
    Their page code and data (prices, photos, blank forms) live in the portal backend
@@ -206,7 +206,7 @@ function SpielDialog({ value, onClose, onSave }) {
         {err && <div className="error">{err}</div>}
         <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
           <button className="tt-btn ghost" onClick={onClose}>Cancel</button>
-          <button className="tt-btn" onClick={submit} disabled={busy}>{busy ? 'Saving…' : 'Save for everyone'}</button>
+          <button className="tt-btn" onClick={submit} disabled={busy}>{busy ? <><Spin />Saving…</> : 'Save for everyone'}</button>
         </div>
       </div>
     </div>
@@ -329,7 +329,7 @@ export function Images({ api }) {
     <div className="tt-col">
       <div className="tt-row">
         <label className="tt-field grow">SEARCH<input value={q} placeholder="Search images by title, tag or keyword…" onChange={(e) => setQ(e.target.value)} autoFocus /></label>
-        <button className="tt-btn" style={{ alignSelf: 'flex-end', background: '#06b6d4' }} onClick={() => fileRef.current.click()} disabled={busy === 'upload'}>{busy === 'upload' ? 'Uploading…' : '+ Upload images'}</button>
+        <button className="tt-btn" style={{ alignSelf: 'flex-end', background: '#06b6d4' }} onClick={() => fileRef.current.click()} disabled={busy === 'upload'}>{busy === 'upload' ? <><Spin />Uploading…</> : '+ Upload images'}</button>
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
       </div>
       <div className="tt-row">
@@ -349,7 +349,7 @@ export function Images({ api }) {
               <small>{it.brand}{(it.tags || []).length ? ' · #' + it.tags.join(' #') : ''}</small>
             </div>
             <div className="tt-row acts">
-              <button className="tt-btn small" onClick={() => copy(it)} disabled={busy === it.id}>{busy === it.id ? '…' : 'Copy'}</button>
+              <button className="tt-btn small" onClick={() => copy(it)} disabled={busy === it.id}>{busy === it.id ? <Spin /> : 'Copy'}</button>
               <button className="tt-btn ghost small" onClick={() => download(it)} disabled={busy === it.id}>Download</button>
               <button className="tt-btn ghost small" onClick={() => setEdit(it)}>Edit</button>
               <button className="tt-btn ghost small danger" onClick={() => remove(it)} title="Delete">✕</button>
@@ -384,7 +384,7 @@ function ImageDialog({ value, onClose, onSave }) {
         {err && <div className="error">{err}</div>}
         <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
           <button className="tt-btn ghost" onClick={onClose}>Close</button>
-          <button className="tt-btn" onClick={submit} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button className="tt-btn" onClick={submit} disabled={busy}>{busy ? <><Spin />Saving…</> : 'Save'}</button>
         </div>
       </div>
     </div>

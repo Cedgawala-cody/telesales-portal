@@ -2,7 +2,7 @@
 // Suggestions to schedule come from Filter Leads (latest status Callback), open Odoo quotations
 // and new Facebook leads; results are logged here in one click.
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon, Loader } from './ui.jsx';
+import { SectionTitle, Icon, Loader, Spin } from './ui.jsx';
 import { todayStr, addDays, samePerson, peso } from './Report.jsx';
 import { dueLabel } from './MyDay.jsx';
 
@@ -183,7 +183,7 @@ export default function Callbacks({ schema, api }) {
               <label>Phone<input value={form.Phone} onChange={(e) => setForm({ ...form, Phone: e.target.value })} /></label>
               <label>Call back on<input type="datetime-local" required value={form.Due} onChange={(e) => setForm({ ...form, Due: e.target.value })} /></label>
               <label>Note<textarea rows="3" value={form.Note} onChange={(e) => setForm({ ...form, Note: e.target.value })} /></label>
-              <div className="btn-row"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>Cancel</button><button className="btn-red small" disabled={busy}>Save callback</button></div>
+              <div className="btn-row"><button type="button" className="btn-ghost" onClick={() => setForm(null)}>Cancel</button><button className="btn-red small" disabled={busy}>{busy ? <><Spin />Saving…</> : 'Save callback'}</button></div>
             </form>
           ) : current ? (
             <>

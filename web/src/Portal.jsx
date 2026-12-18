@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call, setToken, SessionExpired } from './api.js';
-import { BrandLogos, SectionTitle, Icon, initials, timeAgo, Loader } from './ui.jsx';
+import { BrandLogos, SectionTitle, Icon, initials, timeAgo, Loader, Spin } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
 import { parseOdooExport } from './odooImport.js';
 import Report from './Report.jsx';
@@ -332,11 +332,11 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
       ) : table.name === 'Sales' && isAdmin ? (
         <div className="btn-row">
           <label className={'btn-red small' + (syncing ? ' disabled' : '')}>
-            <Icon name="plus" size={18} />{syncing ? 'Working…' : 'Upload Odoo export'}
+            {syncing ? <Spin /> : <Icon name="plus" size={18} />}{syncing ? <><Spin />Working…</> : 'Upload Odoo export'}
             <input type="file" accept=".xlsx,.xls,.csv" hidden disabled={syncing} onChange={pickFile} />
           </label>
           {schema.odoo?.apiConfigured && (
-            <button className="btn-ghost" onClick={sync} disabled={syncing}><Icon name="sync" size={18} /> Sync from Odoo</button>
+            <button className="btn-ghost" onClick={sync} disabled={syncing}>{syncing ? <Spin /> : <Icon name="sync" size={18} />} {syncing ? <><Spin />Syncing…</> : 'Sync from Odoo'}</button>
           )}
         </div>
       ) : null}>{table.ownerField && !isAdmin ? 'My ' + table.label : table.label}</SectionTitle>
@@ -360,7 +360,7 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
           <p className="muted">Saving replaces all sales orders currently in the portal.</p>
           <div className="btn-row">
             <button className="btn-ghost" onClick={() => setPreview(null)}>Cancel</button>
-            <button className="btn-red small" onClick={saveImport} disabled={syncing || !preview.rows.length}>{syncing ? 'Saving…' : 'Save to portal'}</button>
+            <button className="btn-red small" onClick={saveImport} disabled={syncing || !preview.rows.length}>{syncing ? <><Spin />Saving…</> : 'Save to portal'}</button>
           </div>
         </div>
       )}
@@ -498,7 +498,7 @@ function RecordModal({ table, schema, api, row, onClose, onSaved }) {
           {!isNew && isAdmin && <button type="button" className="btn-ghost danger" onClick={remove} disabled={busy}>Delete</button>}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn-red small" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button className="btn-red small" disabled={busy}>{busy ? <><Spin />Saving…</> : 'Save'}</button>
         </div>
       </form>
     </div>

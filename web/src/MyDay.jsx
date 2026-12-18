@@ -2,7 +2,7 @@
 // that mixes automatic items (callbacks, quotations, new leads, call target) with their own tasks.
 // Agents choose which automatic items show (Customize), add their own tasks, tick them off and delete them.
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon } from './ui.jsx';
+import { SectionTitle, Icon, Loader, Spin } from './ui.jsx';
 import { NewsBanner, NewsReader } from './News.jsx';
 import { weeksOfMonth, todayStr, addDays, parse, samePerson, peso, num } from './Report.jsx';
 
@@ -25,7 +25,16 @@ export const dueLabel = (due, today) => {
   return day + (t ? ' ' + t : '');
 };
 
-function Stat({ label, value, of, pct, sub, color }) {
+function Stat({ label, value, of, pct, sub, color, loading }) {
+  if (loading) {
+    return (
+      <div className="card md-stat is-loading" aria-busy="true">
+        <small>{label}</small>
+        <span className="sk-line big" />
+        <span className="sk-line" />
+      </div>
+    );
+  }
   return (
     <div className="card md-stat">
       <small>{label}</small>
@@ -47,7 +56,8 @@ export default function MyDay({ schema, api, go }) {
   const [cbs, setCbs] = useState([]);
   const [prefs, setPrefs] = useState([]);
   const [quotes, setQuotes] = useState([]);
-  const [news, setNews] = useState([]);
+  const [news, setNews] = useState(null);
+  const [ownLoaded, setOwnLoaded] = useState(false);
   const [openNews, setOpenNews] = useState(null);
   const [error, setError] = useState('');
   const [newTask, setNewTask] = useState('');
@@ -59,12 +69,12 @@ export default function MyDay({ schema, api, go }) {
     api('list', { table: 'Todos' }).then(setTodos),
     api('list', { table: 'Callbacks' }).then(setCbs),
     api('list', { table: 'Prefs' }).then(setPrefs),
-  ]).catch((e) => setError(e.message));
+  ]).catch((e) => setError(e.message)).finally(() => setOwnLoaded(true));
   useEffect(() => {
     loadOwn();
     api('reportData').then(setReport).catch(() => setReport({}));
     api('list', { table: 'Quotes' }).then(setQuotes).catch(() => {});
-    api('publicNews').then(setNews).catch(() => {});
+    api('publicNews').then(setNews).catch(() => setNews([]));
   }, []);
   useEffect(() => {
     setExtra(null);
@@ -184,17 +194,17 @@ export default function MyDay({ schema, api, go }) {
       {error && <div className="error">{error}</div>}
 
       <div className="md-stats">
-        <Stat label={stats && stats.lastDay && stats.lastDay !== today ? 'Calls on ' + shortDate(stats.lastDay) : 'Calls today'} value={stats ? stats.dayCalls : '–'} of={stats ? stats.perDay : null} pct={stats ? (stats.dayCalls / stats.perDay) * 100 : 0} color="var(--red)" sub={stats && !stats.lastDay ? 'Calls not loaded from Pancake yet' : null} />
-        <Stat label="Sales this week" value={stats ? peso(stats.myRev) : '–'} pct={stats && stats.wRev ? (stats.myRev / stats.wRev) * 100 : null} color="var(--aqua)" sub={stats && stats.wRev ? Math.round((stats.myRev / stats.wRev) * 100) + '% of ' + peso(stats.wRev) : 'No weekly target set'} />
-        <Stat label="Units this week" value={stats ? stats.myUnits : '–'} of={stats && stats.wUnits ? stats.wUnits : null} sub={stats && stats.wUnits ? (stats.myUnits >= stats.wUnits ? 'Target reached' : stats.wUnits - stats.myUnits + ' more to hit target') : null} />
-        <Stat label="Team rank this week" value={stats && stats.rank ? '#' + stats.rank : '–'} sub={stats && stats.rank ? 'of ' + stats.of + ' agents with sales' : 'No sales yet this week'} />
+        <Stat loading={!stats} label={stats && stats.lastDay && stats.lastDay !== today ? 'Calls on ' + shortDate(stats.lastDay) : 'Calls today'} value={stats ? stats.dayCalls : '–'} of={stats ? stats.perDay : null} pct={stats ? (stats.dayCalls / stats.perDay) * 100 : 0} color="var(--red)" sub={stats && !stats.lastDay ? 'Calls not loaded from Pancake yet' : null} />
+        <Stat loading={!stats} label="Sales this week" value={stats ? peso(stats.myRev) : '–'} pct={stats && stats.wRev ? (stats.myRev / stats.wRev) * 100 : null} color="var(--aqua)" sub={stats && stats.wRev ? Math.round((stats.myRev / stats.wRev) * 100) + '% of ' + peso(stats.wRev) : 'No weekly target set'} />
+        <Stat loading={!stats} label="Units this week" value={stats ? stats.myUnits : '–'} of={stats && stats.wUnits ? stats.wUnits : null} sub={stats && stats.wUnits ? (stats.myUnits >= stats.wUnits ? 'Target reached' : stats.wUnits - stats.myUnits + ' more to hit target') : null} />
+        <Stat loading={!stats} label="Team rank this week" value={stats && stats.rank ? '#' + stats.rank : '–'} sub={stats && stats.rank ? 'of ' + stats.of + ' agents with sales' : 'No sales yet this week'} />
       </div>
 
       <div className="md-grid">
         <div className="card pad md-todo">
           <div className="md-todo-head">
             <h3>To do today</h3>
-            <span className="muted small">{left} left</span>
+            <span className="muted small">{ownLoaded && extra ? left + ' left' : ''}</span>
             <button className="btn-ghost small" onClick={() => setCustom(!custom)}><Icon name="gear" size={16} />Customize</button>
           </div>
           {custom && (
@@ -208,9 +218,9 @@ export default function MyDay({ schema, api, go }) {
           <form className="md-add" onSubmit={addTask}>
             <input aria-label="New task" placeholder="Add a task, e.g. Send quotation to Mr. Cruz" value={newTask} onChange={(e) => setNewTask(e.target.value)} />
             <input aria-label="Due date and time (optional)" type="datetime-local" value={newDue} onChange={(e) => setNewDue(e.target.value)} />
-            <button className="btn-red small" disabled={busy || !newTask.trim()}><Icon name="plus" size={16} />Add</button>
+            <button className="btn-red small" disabled={busy || !newTask.trim()}>{busy ? <Spin /> : <Icon name="plus" size={16} />}Add</button>
           </form>
-          <ul className="md-list">
+          {!ownLoaded || !extra ? <Loader small label="Loading your tasks" /> : <ul className="md-list">
             {auto.map((a) => (
               <li key={a.key} className={'md-item auto' + (a.late ? ' late' : '')}>
                 <span className="md-dot" aria-hidden="true" />
@@ -228,7 +238,7 @@ export default function MyDay({ schema, api, go }) {
               </li>
             ))}
             {!auto.length && !myTodos.length && <li className="empty">Nothing to do yet. Add a task above.</li>}
-          </ul>
+          </ul>}
           {myTodos.some((t) => t.Done === 'yes') && <button className="btn-ghost small md-clear" onClick={clearDone}>Clear finished tasks</button>}
         </div>
 
@@ -243,13 +253,15 @@ export default function MyDay({ schema, api, go }) {
               </button>
             ))}
             {openNews && <NewsReader item={openNews} list={(news || []).slice().sort((a, b) => String(b.Date).localeCompare(String(a.Date)))} onClose={() => setOpenNews(null)} onPick={setOpenNews} />}
-            {!latestNews.length && <p className="muted">No news yet.</p>}
+            {news === null && <Loader small label="Loading news" />}
+            {news !== null && !latestNews.length && <p className="muted">No news yet.</p>}
           </div>
           <div className="card pad">
             <h3>{agent === user.name ? 'My' : agent.split(' ')[0] + "'s"} sales this week</h3>
             {stats && stats.mySales.map((s) => (
               <div key={s['Order No']} className="md-sale"><span>{s['Order No']} · {s.Customer}</span><b>{peso(s.Total)}</b></div>
             ))}
+            {!stats && <Loader small label="Loading sales" />}
             {stats && !stats.mySales.length && <p className="muted">No sales yet this week.</p>}
             <button className="btn-ghost small" onClick={() => go('report')}>Open Sales Report</button>
           </div>

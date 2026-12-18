@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LegacyTool, Spiels, Images } from './ToolsMore.jsx';
 import Promotions from './Promos.jsx';
+import { Loader, Spin } from './ui.jsx';
 
 /* Telesales Tools inside the portal: the card menu plus each tool's page. */
 
@@ -189,10 +190,11 @@ function Surcharge({ api, go }) {
               onKeyDown={(e) => e.key === 'Enter' && dest.trim() && lookup()} />
           </label>
           <div className="tt-row">
-            <button className="tt-btn" onClick={lookup} disabled={busy || !dest.trim() || !origin.trim()}>{busy ? 'Checking Google Maps…' : 'Get driving distance'}</button>
+            <button className="tt-btn" onClick={lookup} disabled={busy || !dest.trim() || !origin.trim()}>{busy ? <><Spin />Checking Google Maps…</> : 'Get driving distance'}</button>
             <a className="tt-btn ghost" href={mapsUrl} target="_blank" rel="noreferrer">Open in Google Maps</a>
           </div>
           {error && <div className="error">{error}</div>}
+          {busy && <Loader small label="Getting driving routes from Google Maps" />}
           {routes && <>
             <div className="tt-step" style={{ color: tool.color }}>2 · PICK A ROUTE</div>
             {routes.routes.map((r, i) => (
@@ -282,7 +284,7 @@ function StoreFinder({ api, go }) {
         <label className="tt-field grow">CUSTOMER LOCATION
           <input value={loc} placeholder="Street, barangay, city — or lat, lng" onChange={(e) => setLoc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && loc.trim() && find()} />
         </label>
-        <button className="tt-btn" style={{ background: tool.color }} onClick={find} disabled={busy || !loc.trim()}>{busy ? 'Checking Google Maps…' : 'Find nearest stores'}</button>
+        <button className="tt-btn" style={{ background: tool.color }} onClick={find} disabled={busy || !loc.trim()}>{busy ? <><Spin />Checking Google Maps…</> : 'Find nearest stores'}</button>
         <div className="tt-row">
           {['All', 'Karofi', 'Livotec', 'Wilcon'].map((b) => (
             <button key={b} className={'tt-chip' + (brand === b ? ' on' : '')} style={brand === b ? { background: tool.color } : null} onClick={() => setBrand(b)}>{b}</button>
@@ -290,7 +292,7 @@ function StoreFinder({ api, go }) {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      {busy && <div className="muted">Checking driving distances to the closest stores… this takes a few seconds the first time.</div>}
+      {busy && <Loader label="Checking driving distances to the closest stores" />}
       {res && <div className="tt-two stores">
         <div className="tt-card-box">
           <div className="tt-row"><span className="muted small">Customer: {res.customer.address}</span><button className="tt-btn ghost small" onClick={copyAll} style={{ marginLeft: 'auto' }}>Copy top {Math.min(5, list.length)}</button></div>

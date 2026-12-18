@@ -1,7 +1,7 @@
 // Leads Intake: daily Facebook / Instagram leads from Meta Leads Center
 // (Business Suite → Leads Center → Download leads → upload the CSV here, once per Page).
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon, Loader } from './ui.jsx';
+import { SectionTitle, Icon, Loader, Spin } from './ui.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const int = (v) => Math.round(v || 0).toLocaleString();
@@ -177,7 +177,7 @@ export default function LeadsIntake({ schema, api }) {
           {pending && (
             <div className="import-preview">
               <p><b>{int(pending.rows.length)}</b> leads in {pending.fileName} ({pending.first} to {pending.last}){pending.bad ? ', ' + pending.bad + ' rows skipped (no date)' : ''}. Leads from this month and the last 3 months are kept, and they replace the <b>{upPage}</b> Page's leads in the portal.</p>
-              <div className="btn-row"><button className="btn-ghost" onClick={() => setPending(null)}>Cancel</button><button className="btn-red small" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save ' + upPage + ' leads'}</button></div>
+              <div className="btn-row"><button className="btn-ghost" onClick={() => setPending(null)}>Cancel</button><button className="btn-red small" onClick={save} disabled={saving}>{saving ? <><Spin />Saving…</> : 'Save ' + upPage + ' leads'}</button></div>
             </div>
           )}
           {upMsg && <div className={upMsg.err ? 'error' : 'success'}>{upMsg.text}</div>}

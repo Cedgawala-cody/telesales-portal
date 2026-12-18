@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { call } from './api.js';
-import { Icon, initials, timeAgo, Loader } from './ui.jsx';
+import { Icon, initials, timeAgo, Loader, Spin } from './ui.jsx';
 
 /* ---------------- pictures ----------------
    "drive:ID" pictures are uploaded through the portal and kept private in Drive; the backend
@@ -219,8 +219,8 @@ function NewsEditor({ api, value, onClose, onSaved }) {
         >
           {f['Image URL']
             ? <Picture src={f['Image URL']} fallback={<span className="muted">Picture link could not be shown</span>} />
-            : <span><Icon name="image" /> {busy === 'upload' ? 'Uploading…' : 'Click or drop a picture here (optional)'}</span>}
-          {busy === 'upload' && f['Image URL'] && <span className="np-up">Uploading…</span>}
+            : <span><Icon name="image" /> {busy === 'upload' ? <><Spin />Uploading…</> : 'Click or drop a picture here (optional)'}</span>}
+          {busy === 'upload' && f['Image URL'] && <span className="np-up"><Spin />Uploading…</span>}
         </div>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
         {f['Image URL'] && <div className="tt-row"><button className="tt-btn ghost small" onClick={() => fileRef.current.click()}>Change picture</button><button className="tt-btn ghost small danger" onClick={() => setF({ ...f, 'Image URL': '' })}>Remove picture</button></div>}
@@ -233,7 +233,7 @@ function NewsEditor({ api, value, onClose, onSaved }) {
         <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
           {value.ID && <button className="tt-btn ghost danger" style={{ marginRight: 'auto' }} onClick={remove} disabled={!!busy}>Delete</button>}
           <button className="tt-btn ghost" onClick={onClose}>Cancel</button>
-          <button className="tt-btn" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Saving…' : value.ID ? 'Save changes' : 'Post'}</button>
+          <button className="tt-btn" onClick={save} disabled={!!busy}>{busy === 'save' ? <><Spin />Saving…</> : value.ID ? 'Save changes' : 'Post'}</button>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { call, setToken, DEMO } from './api.js';
 import { APP_NAME } from './config.js';
-import { LogoPill, SectionTitle, Icon, timeAgo, initials } from './ui.jsx';
+import { LogoPill, SectionTitle, Icon, timeAgo, initials, Loader, Spin } from './ui.jsx';
 import { NewsBanner, NewsReader } from './News.jsx';
 export { NewsBanner };
 
@@ -63,7 +63,7 @@ function LoginPanel({ onLogin, notice }) {
           Keep me logged in for 30 days
         </label>
         {error && <div className="error">{error}</div>}
-        <button className="btn-red" disabled={busy}>{busy ? 'LOGGING IN…' : 'LOGIN'}</button>
+        <button className="btn-red" disabled={busy}>{busy ? <><Spin />LOGGING IN…</> : 'LOGIN'}</button>
       </form>
       {DEMO && (
         <div className="demo-note">
@@ -102,7 +102,7 @@ export default function Home({ onLogin, notice }) {
               {showAll ? 'Show less' : 'View all news'} <Icon name="arrow" />
             </button>
           )}>Latest News</SectionTitle>
-          {news === null ? <div className="card skeleton" /> : <FeaturedNews item={latest} onOpen={setOpen} />}
+          {news === null ? <div className="card"><Loader label="Loading news" /></div> : <FeaturedNews item={latest} onOpen={setOpen} />}
           {showAll && (
             <div className="news-list">
               {older.map((n) => (

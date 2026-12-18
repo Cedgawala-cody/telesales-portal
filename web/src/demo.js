@@ -112,7 +112,7 @@ const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
 const strip = (t, r) => { const o = {}; cols(t).forEach((c) => { if (c.type !== 'secret') o[c.key] = r[c.key] ?? ''; }); return o; };
 
 export async function demoCall({ action, payload: p, token }) {
-  await new Promise((r) => setTimeout(r, 150));
+  await new Promise((r) => setTimeout(r, Number(localStorage.getItem('tsp_demo_delay')) || 150));
   try { return { ok: true, data: run(action, p, token) }; } catch (e) { return { ok: false, error: e.message }; }
 }
 

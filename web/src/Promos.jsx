@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Picture, resolveImage, uploadPicture } from './News.jsx';
 import { clearToolCache } from './ToolsMore.jsx';
-import { Loader } from './ui.jsx';
+import { Loader, Spin } from './ui.jsx';
 
 export const BRANDS = [['karofi', 'Karofi'], ['livotec', 'Livotec']];
 export const thisMonth = (offset = 0) => {
@@ -269,7 +269,7 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
             </div>
           ))}
           {f.banner[brand].images.length < 6 && (
-            <button className="pr-add" onClick={() => fileRef.current.click()} disabled={busy === 'upload'}>{busy === 'upload' ? 'Uploading…' : '+ Add poster'}</button>
+            <button className="pr-add" onClick={() => fileRef.current.click()} disabled={busy === 'upload'}>{busy === 'upload' ? <><Spin />Uploading…</> : '+ Add poster'}</button>
           )}
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
         </div>
@@ -301,7 +301,7 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
         {err && <div className="error">{err}</div>}
         <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
           <button className="tt-btn ghost" onClick={onClose}>Cancel</button>
-          <button className="tt-btn" onClick={trySave} disabled={!!busy}>{busy === 'save' ? 'Posting…' : 'Post promo for everyone'}</button>
+          <button className="tt-btn" onClick={trySave} disabled={!!busy}>{busy === 'save' ? <><Spin />Posting…</> : 'Post promo for everyone'}</button>
         </div>
       </div>
     </div>

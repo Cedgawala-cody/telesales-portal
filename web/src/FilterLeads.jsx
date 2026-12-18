@@ -7,7 +7,7 @@
 // - Remaining uncontacted = Uncontacted + not called yet
 // - Expected revenue = sum of the TOTAL column
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon, Loader } from './ui.jsx';
+import { SectionTitle, Icon, Loader, Spin } from './ui.jsx';
 
 const num = (v) => Number(String(v || '').replace(/[₱,\s]/g, '')) || 0;
 const pesoC = (v) => '₱' + num(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -110,7 +110,7 @@ export default function FilterLeads({ schema, api }) {
     <div className="report filter-leads">
       <SectionTitle size="xl" right={<span className="no-print fl-top-btns">
         {raw.sheetUrl && <a className="btn-ghost" href={raw.sheetUrl} target="_blank" rel="noreferrer">Open sheet</a>}
-        <button className="btn-ghost" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+        <button className="btn-ghost" onClick={load} disabled={loading}>{loading ? <><Spin />Refreshing…</> : 'Refresh'}</button>
       </span>}>Filter Leads</SectionTitle>
       <div className="report-bar no-print">
         <label>View

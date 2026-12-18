@@ -117,3 +117,6 @@ export function TopLoader({ onPending }) {
   }, [onPending]);
   return <div className={'top-loader' + (on ? ' on' : '')} aria-hidden="true"><span /></div>;
 }
+
+/* Small spinner shown inside a button while it is saving or fetching */
+export const Spin = () => <span className="spin" aria-hidden="true" />;
