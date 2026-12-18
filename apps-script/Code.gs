@@ -277,6 +277,15 @@ function route_(req) {
     case 'callbackResult': return withLock_(() => callbackResult_(user, p));
     case 'toolRoutes': return toolRoutes_(p.origin, p.destination);
     case 'toolStores': return toolStores_(p.location, p.perBrand);
+    case 'toolPage': return toolPage_(p.name);
+    case 'spiels': return toolSpiels_();
+    case 'spielSave': return withLock_(() => toolSpielSave_(user, p.spiel));
+    case 'spielDelete': return withLock_(() => toolSpielDelete_(p.id));
+    case 'images': return toolImages_();
+    case 'imageData': return toolImageData_(p.id);
+    case 'imageAdd': return withLock_(() => toolImageAdd_(user, p.meta, p.base64));
+    case 'imageUpdate': return withLock_(() => toolImageUpdate_(p.id, p.meta));
+    case 'imageDelete': return withLock_(() => toolImageDelete_(p.id));
     case 'importFbLeads':
       if (user.role !== 'admin') throw new Error('Admins only');
       return importFbLeads_(p.page, p.rows, p.fileName);
@@ -1138,6 +1147,171 @@ function toolStores_(location, perBrand) {
   });
   cache.put(key, JSON.stringify(out), 21600);
   return out;
+}
+
+/* =====================================================================
+ * TELESALES TOOLS — Quotation Maker, Customer Information Form, Spiels, Images
+ * Quote/CIF pages + data live in this project: QuotePage.html, CifPage.html, ToolBase.html,
+ * ToolQuoteData.gs, ToolQuoteImages*.gs, ToolCifImages.gs (copied from the old Telesales Tools app).
+ * Spiels are kept in Script Properties; images are files in a Drive folder with one index file.
+ * ===================================================================== */
+function toolPage_(name) {
+  if (name !== 'quote' && name !== 'cif') throw new Error('Unknown tool');
+  const imgs = {};
+  if (name === 'quote') {
+    [typeof QIMG_LOGOS !== 'undefined' ? QIMG_LOGOS : null, typeof QIMG_KAROFI !== 'undefined' ? QIMG_KAROFI : null,
+     typeof QIMG_LIVOTEC !== 'undefined' ? QIMG_LIVOTEC : null].forEach(p => { if (p) Object.keys(p).forEach(k => imgs[k] = p[k]); });
+    imgs.__missing = [];
+  }
+  return {
+    css: HtmlService.createHtmlOutputFromFile('ToolBase').getContent(),
+    html: HtmlService.createHtmlOutputFromFile(name === 'quote' ? 'QuotePage' : 'CifPage').getContent(),
+    qdata: QUOTE_DATA,
+    qimg: name === 'quote' ? imgs : null,
+    cifimg: name === 'cif' && typeof CIF_IMAGES !== 'undefined' ? CIF_IMAGES : null
+  };
+}
+
+/* ---------------- Spiels ---------------- */
+const SPIEL_PREFIX = 'spiel_';
+function toolSpiels_() {
+  const all = PropertiesService.getScriptProperties().getProperties(), out = [];
+  Object.keys(all).forEach(k => { if (k.indexOf(SPIEL_PREFIX) === 0) { try { out.push(JSON.parse(all[k])); } catch (e) {} } });
+  return { items: out, ver: Number(all.spiels_ver || 0) };
+}
+function toolSpielBump_() {
+  const p = PropertiesService.getScriptProperties();
+  const v = Number(p.getProperty('spiels_ver') || 0) + 1;
+  p.setProperty('spiels_ver', String(v));
+  return v;
+}
+function toolSpielSave_(user, s) {
+  if (!s || typeof s !== 'object') throw new Error('Nothing to save.');
+  const title = String(s.title || '').trim(), body = String(s.body || '').replace(/\r/g, '').trim();
+  if (!title) throw new Error('Please add a title.');
+  if (!body) throw new Error('Please add the spiel text.');
+  const clean = {
+    id: s.id ? String(s.id).replace(/[^a-z0-9\-]/gi, '').slice(0, 60) : Utilities.getUuid().slice(0, 8),
+    title: title.slice(0, 120),
+    brand: ['Karofi', 'Livotec', 'General'].indexOf(s.brand) >= 0 ? s.brand : 'Karofi',
+    tags: (Array.isArray(s.tags) ? s.tags : []).map(t => String(t).trim().slice(0, 40)).filter((t, i, a) => t && a.indexOf(t) === i).slice(0, 12),
+    mostUsed: !!s.mostUsed, body: body, updated: Date.now(), by: user.name
+  };
+  if (s.note && String(s.note).trim()) clean.note = String(s.note).trim().slice(0, 500);
+  const json = JSON.stringify(clean);
+  if (Utilities.newBlob(json).getBytes().length > 8800) throw new Error('This spiel is too long to save (about 8,000 characters max).');
+  PropertiesService.getScriptProperties().setProperty(SPIEL_PREFIX + clean.id, json);
+  return { item: clean, ver: toolSpielBump_() };
+}
+function toolSpielDelete_(id) {
+  id = String(id || '').replace(/[^a-z0-9\-]/gi, '');
+  if (!id) throw new Error('Missing spiel');
+  PropertiesService.getScriptProperties().deleteProperty(SPIEL_PREFIX + id);
+  return { ver: toolSpielBump_() };
+}
+
+/* ---------------- Images ---------------- */
+const IMG_INDEX_NAME = '_portal_images_index.json';
+const IMG_MAX_BYTES = 8 * 1024 * 1024;
+function toolImgFolder_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('tool_images_folder');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const it = DriveApp.getFoldersByName('Telesales Tools – Images');
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('Telesales Tools – Images');
+  p.setProperty('tool_images_folder', folder.getId());
+  return folder;
+}
+function toolImgIndexFile_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('tool_images_index');
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const folder = toolImgFolder_();
+  const it = folder.getFilesByName(IMG_INDEX_NAME);
+  const file = it.hasNext() ? it.next() : folder.createFile(IMG_INDEX_NAME, JSON.stringify({ items: [] }), 'application/json');
+  p.setProperty('tool_images_index', file.getId());
+  return file;
+}
+function toolImgRead_() {
+  try { const o = JSON.parse(toolImgIndexFile_().getBlob().getDataAsString()); return o && Array.isArray(o.items) ? o : { items: [] }; }
+  catch (e) { return { items: [] }; }
+}
+function toolImgWrite_(idx) {
+  toolImgIndexFile_().setContent(JSON.stringify(idx));
+  const p = PropertiesService.getScriptProperties();
+  const v = Number(p.getProperty('images_ver') || 0) + 1;
+  p.setProperty('images_ver', String(v));
+  return v;
+}
+function toolImgMeta_(m) {
+  m = m || {};
+  return {
+    title: String(m.title || '').trim().slice(0, 140) || 'Untitled image',
+    brand: ['Karofi', 'Livotec', 'General'].indexOf(m.brand) >= 0 ? m.brand : 'Karofi',
+    tags: (Array.isArray(m.tags) ? m.tags : []).map(t => String(t).trim().replace(/^#/, '').slice(0, 40)).filter((t, i, a) => t && a.indexOf(t) === i).slice(0, 12),
+    keywords: String(m.keywords || '').trim().slice(0, 600)
+  };
+}
+function toolImages_() { return { items: toolImgRead_().items }; }
+function toolImageData_(id) {
+  const it = toolImgRead_().items.find(x => x.id === id);
+  if (!it) throw new Error('This image was deleted by someone else.');
+  const blob = DriveApp.getFileById(it.fileId).getBlob();
+  return { mime: it.mime || blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+}
+function toolImageAdd_(user, meta, base64) {
+  if (!base64) throw new Error('No image data received.');
+  const mime = /^image\/(png|jpeg|webp|gif)$/.test(meta && meta.mime) ? meta.mime : 'image/jpeg';
+  const bytes = Utilities.base64Decode(base64);
+  if (bytes.length > IMG_MAX_BYTES) throw new Error('Image is too large (8 MB max).');
+  let thumb = String((meta && meta.thumb) || '');
+  if (thumb.length > 60000 || thumb.indexOf('data:image/') !== 0) thumb = '';
+  const idx = toolImgRead_();
+  const hash = String((meta && meta.hash) || '').slice(0, 80);
+  if (hash) { const dup = idx.items.find(x => x.hash === hash); if (dup) return { duplicate: true, item: dup }; }
+  const m = toolImgMeta_(meta);
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[mime];
+  const file = toolImgFolder_().createFile(Utilities.newBlob(bytes, mime, m.title.replace(/[\\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.' + ext));
+  const now = Date.now();
+  const item = { id: Utilities.getUuid().slice(0, 12), fileId: file.getId(), mime: mime, title: m.title, brand: m.brand, tags: m.tags,
+    keywords: m.keywords, w: Number(meta.w) || 0, h: Number(meta.h) || 0, bytes: bytes.length, hash: hash, thumb: thumb, added: now, updated: now, by: user.name };
+  idx.items.push(item);
+  return { item: item, ver: toolImgWrite_(idx) };
+}
+function toolImageUpdate_(id, meta) {
+  const idx = toolImgRead_();
+  const it = idx.items.find(x => x.id === id);
+  if (!it) throw new Error('This image was deleted by someone else.');
+  const m = toolImgMeta_(meta);
+  it.title = m.title; it.brand = m.brand; it.tags = m.tags; it.keywords = m.keywords; it.updated = Date.now();
+  return { item: it, ver: toolImgWrite_(idx) };
+}
+function toolImageDelete_(id) {
+  const idx = toolImgRead_();
+  const it = idx.items.find(x => x.id === id);
+  if (!it) return { ver: 0 };
+  idx.items = idx.items.filter(x => x.id !== id);
+  try { DriveApp.getFileById(it.fileId).setTrashed(true); } catch (e) {}
+  return { item: it, ver: toolImgWrite_(idx) };
+}
+
+/** One-time: run from the editor to bring in the spiels and image list exported from the old Telesales Tools app. */
+function toolImport() {
+  const it = DriveApp.getFilesByName('telesales_portal_import.json');
+  if (!it.hasNext()) throw new Error('Export file not found');
+  const data = JSON.parse(it.next().getBlob().getDataAsString());
+  const props = PropertiesService.getScriptProperties();
+  const batch = {};
+  (data.spiels || []).forEach(s => { if (s && s.id) batch[SPIEL_PREFIX + String(s.id).replace(/[^a-z0-9\-]/gi, '')] = JSON.stringify(s); });
+  props.setProperties(batch);
+  toolSpielBump_();
+  if (data.folderId) props.setProperty('tool_images_folder', data.folderId);
+  props.deleteProperty('tool_images_index');
+  const idx = toolImgRead_();
+  const have = {}; idx.items.forEach(x => have[x.id] = 1);
+  (data.images || []).forEach(x => { if (x && x.id && !have[x.id]) idx.items.push(x); });
+  toolImgWrite_(idx);
+  Logger.log('Imported ' + Object.keys(batch).length + ' spiels and ' + idx.items.length + ' images (folder ' + toolImgFolder_().getName() + ')');
 }
 
 /* Callback Queue → FILTER LEADS: logging a result on a callback that came from
