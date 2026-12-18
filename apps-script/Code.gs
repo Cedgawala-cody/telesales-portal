@@ -257,6 +257,7 @@ function route_(req) {
   const p = req.payload || {};
   if (req.action === 'login') return login_(p.username, p.pin, p.remember);
   if (req.action === 'publicNews') return publicNews_();
+  if (req.action === 'publicImage') return publicImage_(p.ref);
   const user = session_(req.token);
   switch (req.action) {
     case 'me': return user;
@@ -278,6 +279,13 @@ function route_(req) {
     case 'toolRoutes': return toolRoutes_(p.origin, p.destination);
     case 'toolStores': return toolStores_(p.location, p.perBrand);
     case 'toolPage': return toolPage_(p.name);
+    case 'promo': return promoGet_();
+    case 'promoSave':
+      if (user.role !== 'admin') throw new Error('Only admins can update promotions');
+      return withLock_(() => promoSave_(user, p.promo));
+    case 'uploadImage':
+      if (user.role !== 'admin') throw new Error('Admins only');
+      return uploadImage_(p.base64, p.mime, p.name);
     case 'spiels': return toolSpiels_();
     case 'spielSave': return withLock_(() => toolSpielSave_(user, p.spiel));
     case 'spielDelete': return withLock_(() => toolSpielDelete_(p.id));
@@ -1167,6 +1175,7 @@ function toolPage_(name) {
     css: HtmlService.createHtmlOutputFromFile('ToolBase').getContent(),
     html: HtmlService.createHtmlOutputFromFile(name === 'quote' ? 'QuotePage' : 'CifPage').getContent(),
     qdata: QUOTE_DATA,
+    promo: name === 'quote' ? promoRead_() : null,
     qimg: name === 'quote' ? imgs : null,
     cifimg: name === 'cif' && typeof CIF_IMAGES !== 'undefined' ? CIF_IMAGES : null
   };
@@ -1312,6 +1321,112 @@ function toolImport() {
   (data.images || []).forEach(x => { if (x && x.id && !have[x.id]) idx.items.push(x); });
   toolImgWrite_(idx);
   Logger.log('Imported ' + Object.keys(batch).length + ' spiels and ' + idx.items.length + ' images (folder ' + toolImgFolder_().getName() + ')');
+}
+
+
+/* ---------------- News & promo pictures ----------------
+   Uploaded pictures stay private in Drive. The website shows them through publicImage,
+   which only hands out files that a news post or the current promo actually uses. */
+const PUB_IMG_MAX = 6 * 1024 * 1024;
+function pubImgFolder_() {
+  const p = PropertiesService.getScriptProperties();
+  const id = p.getProperty('pub_images_folder');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const folder = DriveApp.createFolder('Telesales Portal – News & Promo pictures');
+  p.setProperty('pub_images_folder', folder.getId());
+  return folder;
+}
+function uploadImage_(base64, mime, name) {
+  if (!base64) throw new Error('No picture received.');
+  mime = /^image\/(png|jpeg|webp|gif)$/.test(mime) ? mime : 'image/jpeg';
+  const bytes = Utilities.base64Decode(base64);
+  if (bytes.length > PUB_IMG_MAX) throw new Error('Picture is too large (6 MB max).');
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[mime];
+  const file = pubImgFolder_().createFile(Utilities.newBlob(bytes, mime, String(name || 'picture').replace(/[\\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.' + ext));
+  return { ref: 'drive:' + file.getId() };
+}
+function usedImageRefs_() {
+  const refs = {};
+  readRows_('News').forEach(r => { const v = String(r['Image URL'] || ''); if (v.indexOf('drive:') === 0) refs[v] = 1; });
+  const pr = promoRead_();
+  if (pr) ['karofi', 'livotec'].forEach(b => { ((pr.banner && pr.banner[b] && pr.banner[b].images) || []).forEach(v => { if (String(v).indexOf('drive:') === 0) refs[v] = 1; }); });
+  return refs;
+}
+function publicImage_(ref) {
+  ref = String(ref || '');
+  if (ref.indexOf('drive:') !== 0 || !usedImageRefs_()[ref]) throw new Error('Picture not found');
+  const cache = CacheService.getScriptCache(), key = 'pimg_' + ref.slice(6);
+  const n = Number(cache.get(key + '_n') || 0);
+  if (n) {
+    const parts = cache.getAll(Array.from({ length: n }, (_, i) => key + '_' + i));
+    const joined = Array.from({ length: n }, (_, i) => parts[key + '_' + i]).join('');
+    if (joined && Object.keys(parts).length === n) return { url: joined };
+  }
+  const blob = DriveApp.getFileById(ref.slice(6)).getBlob();
+  const url = 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes());
+  const size = 90000, chunks = {};
+  for (let i = 0; i * size < url.length; i++) chunks[key + '_' + i] = url.slice(i * size, (i + 1) * size);
+  const count = Object.keys(chunks).length;
+  if (count <= 60) { try { cache.putAll(chunks, 21600); cache.put(key + '_n', String(count), 21600); } catch (e) {} }
+  return { url: url };
+}
+
+/* ---------------- Monthly promotions (Karofi + Livotec) ----------------
+   One promo is live at a time. Discounts are fractions (0.2 = 20%) per product, for a
+   normal day and a double day; the Quotation Maker applies them automatically. */
+function promoRead_() {
+  const p = PropertiesService.getScriptProperties();
+  const keys = Number(p.getProperty('promo_n') || 0);
+  if (!keys) return null;
+  let s = '';
+  for (let i = 0; i < keys; i++) s += p.getProperty('promo_' + i) || '';
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+function promoProducts_() {
+  const out = {};
+  ['karofi', 'livotec'].forEach(b => { out[b] = ((QUOTE_DATA[b] && QUOTE_DATA[b].units) || []).map(u => ({ name: u.name, price: u.price })); });
+  return out;
+}
+function promoGet_() {
+  let promo = promoRead_();
+  if (!promo && QUOTE_DATA.promo) {
+    const P = QUOTE_DATA.promo;  // first time: start from the promo in QuoteData.gs
+    promo = { month: P.month || '', doubleLabel: P.doubleLabel || 'Double Day', validUntil: '', banner: { karofi: { title: '', details: '', images: [] }, livotec: { title: '', details: '', images: [] } },
+      products: { karofi: P.karofi || {}, livotec: P.livotec || {} }, seeded: true };
+  }
+  return { promo: promo, products: promoProducts_() };
+}
+function promoClean_(x) {
+  x = x || {};
+  const num = v => (v === '' || v == null || isNaN(Number(v)) ? null : Math.max(0, Math.min(1, Math.round(Number(v) * 1000) / 1000)));
+  const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  const out = { month: txt(x.month, 40), doubleLabel: txt(x.doubleLabel, 60) || 'Double Day', validUntil: txt(x.validUntil, 10), banner: {}, products: {} };
+  if (!out.month) throw new Error('Pick the promo month.');
+  ['karofi', 'livotec'].forEach(b => {
+    const bn = (x.banner && x.banner[b]) || {};
+    out.banner[b] = { title: txt(bn.title, 140), details: txt(bn.details, 4000),
+      images: (Array.isArray(bn.images) ? bn.images : []).map(String).filter(v => /^drive:[\w-]+$|^https:\/\//.test(v)).slice(0, 6) };
+    const src = (x.products && x.products[b]) || {}, dst = {};
+    Object.keys(src).slice(0, 80).forEach(name => {
+      const r = src[name] || {}, o = { normal: num(r.normal), double: num(r.double) };
+      ['cc', 'hc', 'gwp', 'note'].forEach(k => { const v = txt(r[k], 200); if (v) o[k] = v; });
+      if (o.normal != null || o.double != null || o.cc || o.hc || o.gwp || o.note) dst[txt(name, 120)] = o;
+    });
+    out.products[b] = dst;
+  });
+  return out;
+}
+function promoSave_(user, promo) {
+  const clean = promoClean_(promo);
+  clean.updated = new Date().toISOString(); clean.by = user.name;
+  const s = JSON.stringify(clean), size = 8000, p = PropertiesService.getScriptProperties(), old = Number(p.getProperty('promo_n') || 0);
+  const parts = {};
+  for (let i = 0; i * size < s.length; i++) parts['promo_' + i] = s.slice(i * size, (i + 1) * size);
+  const n = Object.keys(parts).length;
+  parts.promo_n = String(n);
+  p.setProperties(parts);
+  for (let i = n; i < old; i++) p.deleteProperty('promo_' + i);
+  return { promo: clean };
 }
 
 /* Callback Queue → FILTER LEADS: logging a result on a callback that came from
