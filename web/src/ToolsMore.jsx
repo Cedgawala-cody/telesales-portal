@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { promoForQuote } from './Promos.jsx';
 
 /* ---------------- Quotation Maker + Customer Information Form ----------------
    Their page code and data (prices, photos, blank forms) live in the portal backend
    (QuotePage.html / CifPage.html + data files). The page runs in a same-site frame so its
    styles stay separate from the portal's, and Print only prints the quotation. */
 const pageCache = {};
+export const clearToolCache = (name) => { delete pageCache[name]; };
 const safeJson = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
 const FRAME_CSS = `
 html[data-theme=dark]{--bg:transparent;--card:#0b1424;--line:#1c2f4d;--raised:#111a2b;--field:#08111f;--hover:#16233a;
@@ -22,6 +24,7 @@ function buildDoc(r) {
   const data = '<script>window.APP_VERSION="portal";window.QDATA=' + safeJson(r.qdata) + ';'
     + (r.qimg ? 'window.QIMG=' + safeJson(r.qimg) + ';' : '')
     + (r.cifimg ? 'window.CIFIMG=' + safeJson(r.cifimg) + ';' : '')
+    + (promoForQuote(r.promo) ? 'window.PROMO_LIVE=' + safeJson(promoForQuote(r.promo)) + ';' : '')
     + 'window.TT_ROUTES=function(o,d){return parent.__ttRoutes(o,d)};<\/script>';
   return '<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">'
     + '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">'

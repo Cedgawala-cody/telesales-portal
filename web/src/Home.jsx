@@ -2,21 +2,13 @@ import { useEffect, useState } from 'react';
 import { call, setToken, DEMO } from './api.js';
 import { APP_NAME } from './config.js';
 import { LogoPill, SectionTitle, Icon, timeAgo, initials } from './ui.jsx';
+import { NewsBanner, NewsReader } from './News.jsx';
+export { NewsBanner };
 
-export function NewsBanner({ item, big }) {
-  return (
-    <div className={'news-banner' + (big ? ' big' : '')}>
-      {item['Image URL']
-        ? <img src={item['Image URL']} alt="" loading="lazy" />
-        : <div className="banner-fallback"><span>{item.Title}</span></div>}
-    </div>
-  );
-}
-
-export function FeaturedNews({ item }) {
+export function FeaturedNews({ item, onOpen }) {
   if (!item) return <div className="card empty-news">No announcements yet.</div>;
   return (
-    <article className="card featured">
+    <article className={'card featured' + (onOpen ? ' clickable' : '')} onClick={onOpen ? () => onOpen(item) : undefined}>
       <span className="badge-latest">LATEST</span>
       <NewsBanner item={item} big />
       <div className="featured-body">
@@ -86,6 +78,7 @@ function LoginPanel({ onLogin, notice }) {
 export default function Home({ onLogin, notice }) {
   const [news, setNews] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  const [open, setOpen] = useState(null);
 
   useEffect(() => {
     call('publicNews').then(setNews).catch(() => setNews([]));
@@ -109,11 +102,11 @@ export default function Home({ onLogin, notice }) {
               {showAll ? 'Show less' : 'View all news'} <Icon name="arrow" />
             </button>
           )}>Latest News</SectionTitle>
-          {news === null ? <div className="card skeleton" /> : <FeaturedNews item={latest} />}
+          {news === null ? <div className="card skeleton" /> : <FeaturedNews item={latest} onOpen={setOpen} />}
           {showAll && (
             <div className="news-list">
               {older.map((n) => (
-                <article key={n.ID} className="card news-item">
+                <article key={n.ID} className="card news-item clickable" onClick={() => setOpen(n)}>
                   <NewsBanner item={n} />
                   <div>
                     <h4>{n.Title}</h4>
@@ -127,6 +120,7 @@ export default function Home({ onLogin, notice }) {
         </section>
         <LoginPanel onLogin={onLogin} notice={notice} />
       </main>
+      {open && <NewsReader item={open} list={news} onClose={() => setOpen(null)} onPick={setOpen} />}
     </div>
   );
 }

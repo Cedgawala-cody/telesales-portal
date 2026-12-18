@@ -9,6 +9,7 @@ import LeadsIntake from './LeadsIntake.jsx';
 import MyDay from './MyDay.jsx';
 import Callbacks from './Callbacks.jsx';
 import { ToolsMenu, ToolPage } from './Tools.jsx';
+import NewsPage from './News.jsx';
 
 const ODOO_ORIGIN = 'https://g.karofi.com';
 const PANCAKE_ORIGIN = 'https://pancake.ph';
@@ -67,6 +68,8 @@ function useHashPage() {
 export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
   const [page, go] = useHashPage();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('tsp.sidebar') === 'open'; } catch { return false; } });
+  const togglePin = () => setPinned((v) => { try { localStorage.setItem('tsp.sidebar', v ? 'mini' : 'open'); } catch { /* ignore */ } return !v; });
   const [toolsOpen, setToolsOpen] = useState(false);
   const { user, tables } = schema;
   const table = tables.find((t) => t.name === page);
@@ -124,36 +127,40 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
   };
   const tableButton = (t) => (
     <button key={t.name} className={page === t.name ? 'active' : ''} onClick={() => nav(t.name)}>
-      <Icon name={iconFor(t.name)} />{t.ownerField && user.role !== 'admin' ? 'My ' + t.label : t.label}
+      <Icon name={iconFor(t.name)} /><span className="lbl">{t.ownerField && user.role !== 'admin' ? 'My ' + t.label : t.label}</span>
     </button>
   );
 
   return (
-    <div className="portal">
-      <aside className={'sidebar' + (menuOpen ? ' open' : '')}>
+    <div className={'portal' + (pinned ? '' : ' side-mini')}>
+      <aside className={'sidebar' + (menuOpen ? ' open' : '') + (pinned ? '' : ' mini')}>
+        <div className="brand-mini" aria-hidden="true"><b>K</b><i /><b>L</b></div>
         <BrandLogos compact />
+        <button className="side-toggle" onClick={togglePin} title={pinned ? 'Collapse menu to icons' : 'Keep menu open'} aria-label={pinned ? 'Collapse menu to icons' : 'Keep menu open'}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{pinned ? <path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z" /> : <path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z" />}</svg>
+        </button>
         <nav>
           <div className="nav-group first">My work</div>
-          <button className={page === 'dashboard' || !page ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" />My Day</button>
-          <button className={page === 'callbacks' ? 'active' : ''} onClick={() => nav('callbacks')}><Icon name="phone" />Callbacks</button>
-          <button className={page === 'filterleads' ? 'active' : ''} onClick={() => nav('filterleads')}><Icon name="users" />Filter Leads</button>
+          <button className={page === 'dashboard' || !page ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" /><span className="lbl">My Day</span></button>
+          <button className={page === 'callbacks' ? 'active' : ''} onClick={() => nav('callbacks')}><Icon name="phone" /><span className="lbl">Callbacks</span></button>
+          <button className={page === 'filterleads' ? 'active' : ''} onClick={() => nav('filterleads')}><Icon name="users" /><span className="lbl">Filter Leads</span></button>
           <div className="nav-group">Reports</div>
           {tables.some((t) => t.name === 'Sales') && (
-            <button className={page === 'report' ? 'active' : ''} onClick={() => nav('report')}><Icon name="chart" />Sales Report</button>
+            <button className={page === 'report' ? 'active' : ''} onClick={() => nav('report')}><Icon name="chart" /><span className="lbl">Sales Report</span></button>
           )}
-          <button className={page === 'leadsintake' ? 'active' : ''} onClick={() => nav('leadsintake')}><Icon name="chart" />Leads Intake</button>
+          <button className={page === 'leadsintake' ? 'active' : ''} onClick={() => nav('leadsintake')}><Icon name="chart" /><span className="lbl">Leads Intake</span></button>
           <div className="nav-group">Tools</div>
-          <button className={toolsOpen || String(page).startsWith('tools-') ? 'active' : ''} onClick={() => { setToolsOpen(true); setMenuOpen(false); }}><Icon name="grid" />Telesales Tools</button>
+          <button className={toolsOpen || String(page).startsWith('tools-') ? 'active' : ''} onClick={() => { setToolsOpen(true); setMenuOpen(false); }}><Icon name="grid" /><span className="lbl">Telesales Tools</span></button>
           {navTables.team.length > 0 && <div className="nav-group">Team</div>}
           {navTables.team.map(tableButton)}
           {navTables.admin.length > 0 && <div className="nav-group">Admin</div>}
           {navTables.admin.map(tableButton)}
           <div className="nav-group">Account</div>
-          <button className={page === 'pin' ? 'active' : ''} onClick={() => nav('pin')}><Icon name="key" />Change PIN</button>
+          <button className={page === 'pin' ? 'active' : ''} onClick={() => nav('pin')}><Icon name="key" /><span className="lbl">Change PIN</span></button>
         </nav>
         <div className="me">
           <span className="avatar">{initials(user.name)}</span>
-          <div><b>{user.name}</b><small>{user.role === 'admin' ? 'Administrator' : 'Telesales Agent'}</small></div>
+          <div className="me-text"><b>{user.name}</b><small>{user.role === 'admin' ? 'Administrator' : 'Telesales Agent'}</small></div>
           <button className="icon-btn" title="Log out" onClick={onLogout}><Icon name="out" /></button>
         </div>
       </aside>
@@ -168,8 +175,9 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           </div>
         )}
         {callsMsg && <div className={callsMsg.err ? 'error' : 'success'}>{callsMsg.text}</div>}
-        {String(page).startsWith('tools-') ? <ToolPage tool={String(page).slice(6)} api={api} go={go} />
+        {String(page).startsWith('tools-') ? <ToolPage tool={String(page).slice(6)} api={api} go={go} user={user} />
           : page === 'pin' ? <ChangePin api={api} />
+          : page === 'News' ? <NewsPage api={api} user={user} />
           : page === 'report' ? <Report key={reportKey} schema={schema} api={api} go={go} />
           : page === 'filterleads' ? <FilterLeads schema={schema} api={api} />
           : page === 'leadsintake' ? <LeadsIntake schema={schema} api={api} />

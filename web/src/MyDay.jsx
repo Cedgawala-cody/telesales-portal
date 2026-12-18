@@ -3,6 +3,7 @@
 // Agents choose which automatic items show (Customize), add their own tasks, tick them off and delete them.
 import { useEffect, useMemo, useState } from 'react';
 import { SectionTitle, Icon } from './ui.jsx';
+import { NewsBanner, NewsReader } from './News.jsx';
 import { weeksOfMonth, todayStr, addDays, parse, samePerson, peso, num } from './Report.jsx';
 
 export const AUTO = [
@@ -47,6 +48,7 @@ export default function MyDay({ schema, api, go }) {
   const [prefs, setPrefs] = useState([]);
   const [quotes, setQuotes] = useState([]);
   const [news, setNews] = useState([]);
+  const [openNews, setOpenNews] = useState(null);
   const [error, setError] = useState('');
   const [newTask, setNewTask] = useState('');
   const [newDue, setNewDue] = useState('');
@@ -234,8 +236,13 @@ export default function MyDay({ schema, api, go }) {
           <div className="card pad">
             <h3>Latest news</h3>
             {latestNews.map((n) => (
-              <div key={n.ID} className="md-news"><b>{n.Title}</b><p>{n.Body}</p><small className="muted">{n.Author ? 'Posted by ' + n.Author + ' · ' : ''}{n.Date}</small></div>
+              <button key={n.ID} className="md-news" onClick={() => setOpenNews(n)}>
+                <NewsBanner item={n} />
+                <b>{n.Title}</b><p>{n.Body}</p>
+                <small className="muted">{n.Author ? 'Posted by ' + n.Author + ' · ' : ''}{n.Date} · <span className="md-read">Read more →</span></small>
+              </button>
             ))}
+            {openNews && <NewsReader item={openNews} list={(news || []).slice().sort((a, b) => String(b.Date).localeCompare(String(a.Date)))} onClose={() => setOpenNews(null)} onPick={setOpenNews} />}
             {!latestNews.length && <p className="muted">No news yet.</p>}
           </div>
           <div className="card pad">

@@ -118,6 +118,7 @@ export async function demoCall({ action, payload: p, token }) {
 
 function run(action, p, token) {
   const db = load();
+  if (action === 'publicImage') { const u = (db.__pics || {})[p.ref]; if (!u) throw new Error('Picture not found'); return { url: u }; }
   if (action === 'publicNews') return db.News.map((r) => strip('News', r)).sort((a, b) => b.Date.localeCompare(a.Date));
   if (action === 'login') {
     const a = db.Agents.find((x) => x.Username.toLowerCase() === String(p.username).toLowerCase().trim());
@@ -147,6 +148,11 @@ function run(action, p, token) {
       save(db); localStorage.setItem('tsp_demo_fb', now());
       return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
     }
+    case 'uploadImage': { const ref = 'drive:demo' + Date.now(); db.__pics = { ...(db.__pics || {}), [ref]: 'data:' + p.mime + ';base64,' + p.base64 }; save(db); return { ref }; }
+    case 'promo': return { promo: db.__promo || { month: 'November 2026', doubleLabel: '11.11 Sale', validUntil: '2026-11-30', banner: { karofi: { title: '11.11 Mega Sale', details: 'Up to 25% off on selected Karofi units.\nFree umbrella or tote bag with every unit.', images: [] }, livotec: { title: '', details: '', images: [] } },
+      products: { karofi: { 'Thermopure N69': { normal: 0.2, double: 0.25, cc: '10% + installment', gwp: 'Umbrella/Totebag' }, 'PureEdge U98': { normal: 0, double: 0.05, note: 'No normal-day discount' } }, livotec: { 'Flextemp 10 Sense': { normal: 0.1, double: 0.15 } } }, seeded: true },
+      products: { karofi: [{ name: 'Slimpure S-S038', price: 18990 }, { name: 'PureEdge U98', price: 28990 }, { name: 'Thermopure N69', price: 45990 }], livotec: [{ name: 'Flextemp 10 Sense', price: 12990 }] } };
+    case 'promoSave': { if (user.role !== 'admin') throw new Error('Only admins can update promotions'); db.__promo = { ...p.promo, by: user.name, updated: new Date().toISOString() }; save(db); return { promo: db.__promo }; }
     case 'toolPage': throw new Error('The Quotation Maker and Customer Information Form load from the live backend (not in demo mode).');
     case 'spiels': return { items: db.__spiels || (db.__spiels = [
       { id: 'introlikehow', title: 'IntroLikeHow', brand: 'Karofi', tags: ['Greeting'], mostUsed: true, body: 'Hello! Thank you for reaching out to Karofi. May I know how I can assist you?' },

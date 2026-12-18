@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LegacyTool, Spiels, Images } from './ToolsMore.jsx';
+import Promotions from './Promos.jsx';
 
 /* Telesales Tools inside the portal: the card menu plus each tool's page. */
 
@@ -12,6 +13,8 @@ export const TOOL_LIST = [
     text: 'Build Karofi and Livotec quotations for units, filters, or clients outside Metro Manila. Print or save as PDF.' },
   { id: 'cif', title: 'Customer Information Form', short: 'CIF', color: '#f97316', icon: 'form', action: 'Fill a form',
     text: 'Fill in the Karofi or Livotec installation, service or survey form with a location sketch. Download as JPEG or PNG.' },
+  { id: 'promos', title: 'Promotions', short: 'Promos', color: '#eab308', icon: 'tag', action: 'See this month’s promo',
+    text: 'This month’s Karofi and Livotec discounts, gifts and posters. Copy promo details for customers. Admins post the monthly promo.' },
   { id: 'spiels', title: 'Spiels', short: 'Spiels', color: '#ec4899', icon: 'chat', action: 'Open spiels',
     text: 'Search and copy ready-made customer replies by title, keyword or tag. Add, edit or delete spiels for the whole team.' },
   { id: 'images', title: 'Images', short: 'Images', color: '#06b6d4', icon: 'image', action: 'Open images',
@@ -25,6 +28,7 @@ const PATHS = {
   form: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /><path d="M15 15l2 2 3-3" /></>,
   chat: <><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></>,
   image: <><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" /><path d="M21 16l-5-5-8 8" /></>,
+  tag: <><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8.5" r="1.5" /><path d="M14 11l-3 3" /></>,
 };
 export function ToolIcon({ tool, size = 46 }) {
   return (
@@ -313,13 +317,14 @@ function StoreFinder({ api, go }) {
 }
 
 const SUBTITLE = {
+  promos: 'Monthly promo for Karofi and Livotec. The Quotation Maker applies these discounts automatically.',
   quote: 'Pick a brand and products; the quotation updates as you go. Print or save it as PDF.',
   cif: 'Fill the form, sketch the location, then download it as JPEG or PNG.',
   spiels: 'Shared replies for the whole team. Click Copy, then paste it in the chat.',
   images: 'Shared image library. Copy an image and paste it straight into the chat.',
 };
 
-export function ToolPage({ tool, api, go }) {
+export function ToolPage({ tool, api, go, user }) {
   if (tool === 'finder') return <StoreFinder api={api} go={go} />;
   const t = TOOL_LIST.find((x) => x.id === tool);
   if (!t || tool === 'surcharge') return <Surcharge api={api} go={go} />;
@@ -328,6 +333,7 @@ export function ToolPage({ tool, api, go }) {
       <ToolHeader tool={t} go={go} />
       <p className="tt-sub">{SUBTITLE[tool]}</p>
       {tool === 'quote' || tool === 'cif' ? <LegacyTool key={tool} name={tool} api={api} />
+        : tool === 'promos' ? <Promotions api={api} user={user} go={go} />
         : tool === 'spiels' ? <Spiels api={api} /> : <Images api={api} />}
     </div>
   );
