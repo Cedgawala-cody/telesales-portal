@@ -3,7 +3,7 @@
 // discounts (VAT included); only Waiting Release + Sales Order count; Overview totals also
 // include Rejected quotations; orders are placed on the day they were created (PH time).
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon } from './ui.jsx';
+import { SectionTitle, Icon, Loader } from './ui.jsx';
 
 /* ---------------- helpers ---------------- */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -161,7 +161,7 @@ export default function Report({ schema, api, go }) {
   const P = useMemo(() => makePeriod(kind, fromM, toM <= fromM ? fromM : toM), [kind, fromM, toM]);
 
   if (error) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="error">{error}</div></>;
-  if (!data) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="card pad loading">Loading sales…</div></>;
+  if (!data) return <><SectionTitle size="xl">Sales Report</SectionTitle><div className="card pad"><Loader label="Loading sales" /></div></>;
 
   const monthOpts = data.months.length ? monthsBetween(data.months[0], ymOf(today)) : [ymOf(today)];
   const tabs = [['overview', 'Overview'], ['scorecard', 'Weekly Scorecard'], ['calls', 'Calls'], ['teams', 'Teams'], ['targets', 'Targets'], ['agents', 'Agents'], ['products', 'Products'], ['trends', 'Trends']];

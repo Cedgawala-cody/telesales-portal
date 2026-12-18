@@ -1,7 +1,7 @@
 // Leads Intake: daily Facebook / Instagram leads from Meta Leads Center
 // (Business Suite → Leads Center → Download leads → upload the CSV here, once per Page).
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon } from './ui.jsx';
+import { SectionTitle, Icon, Loader } from './ui.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const int = (v) => Math.round(v || 0).toLocaleString();
@@ -119,7 +119,7 @@ export default function LeadsIntake({ schema, api }) {
   };
 
   if (error) return <><SectionTitle size="xl">Leads Intake</SectionTitle><div className="error">{error}</div></>;
-  if (!raw) return <><SectionTitle size="xl">Leads Intake</SectionTitle><div className="card pad loading">Loading leads…</div></>;
+  if (!raw) return <><SectionTitle size="xl">Leads Intake</SectionTitle><div className="card pad"><Loader label="Loading leads" /></div></>;
 
   const L = page ? leads.filter((l) => l.page === page) : leads;
   const count = (a, b) => L.filter((l) => l.date >= a && l.date <= b).length;

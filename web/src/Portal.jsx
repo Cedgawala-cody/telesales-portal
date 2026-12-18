@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call, setToken, SessionExpired } from './api.js';
-import { BrandLogos, SectionTitle, Icon, initials, timeAgo } from './ui.jsx';
+import { BrandLogos, SectionTitle, Icon, initials, timeAgo, Loader } from './ui.jsx';
 import { FeaturedNews } from './Home.jsx';
 import { parseOdooExport } from './odooImport.js';
 import Report from './Report.jsx';
@@ -175,6 +175,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           </div>
         )}
         {callsMsg && <div className={callsMsg.err ? 'error' : 'success'}>{callsMsg.text}</div>}
+        <div className="page-anim" key={page || 'dashboard'}>
         {String(page).startsWith('tools-') ? <ToolPage tool={String(page).slice(6)} api={api} go={go} user={user} />
           : page === 'pin' ? <ChangePin api={api} />
           : page === 'News' ? <NewsPage api={api} user={user} />
@@ -184,6 +185,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           : page === 'callbacks' ? <Callbacks schema={schema} api={api} />
           : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
           : <MyDay schema={schema} api={api} go={go} />}
+        </div>
       </main>
       {toolsOpen && <ToolsMenu onClose={() => setToolsOpen(false)} onPick={(id) => { setToolsOpen(false); nav('tools-' + id); }} />}
     </div>
@@ -402,7 +404,7 @@ function TablePage({ table, schema, api, refreshSchema, odooImport }) {
 
       {error && <div className="error">{error}</div>}
       <div className="card table-wrap">
-        {rows === null && !error ? <div className="loading">Loading…</div> : (
+        {rows === null && !error ? <Loader label="Loading" /> : (
           <table>
             <thead><tr>{visibleCols.map((c) => <th key={c.key} className={c.format === 'peso' ? 'num' : ''}>{c.label}</th>)}</tr></thead>
             <tbody>

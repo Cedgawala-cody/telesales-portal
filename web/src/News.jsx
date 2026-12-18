@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { call } from './api.js';
-import { Icon, initials, timeAgo } from './ui.jsx';
+import { Icon, initials, timeAgo, Loader } from './ui.jsx';
 
 /* ---------------- pictures ----------------
    "drive:ID" pictures are uploaded through the portal and kept private in Drive; the backend
@@ -146,7 +146,7 @@ export default function NewsPage({ api, user }) {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      {!rows && !error && <div className="card skeleton" />}
+      {!rows && !error && <Loader label="Loading news" />}
       {rows && !shown.length && <div className="muted">{rows.length ? 'No news matches your search.' : 'No news yet.'}</div>}
       {first && (
         <button className="card np-feature" onClick={() => setOpen(first)}>

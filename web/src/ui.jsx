@@ -1,5 +1,5 @@
 // Small shared pieces: icons, headings, helpers.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { APP_NAME } from './config.js';
 
 // Logos live in web/public/logos/ — replace karofi.png and livotec.png with your files.
@@ -88,3 +88,32 @@ export function timeAgo(dateStr) {
 }
 
 export const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join('');
+
+/* Branded loading animation: spinning ring around K | L with bouncing dots */
+export function Loader({ label, full, small }) {
+  return (
+    <div className={'loader' + (full ? ' full' : '') + (small ? ' small' : '')} role="status" aria-live="polite">
+      <div className="loader-mark">
+        <span className="loader-ring" />
+        <span className="loader-ring two" />
+        <b className="lk">K</b><i /><b className="ll">L</b>
+      </div>
+      {label && <div className="loader-label">{label}<span className="loader-dots"><i /><i /><i /></span></div>}
+    </div>
+  );
+}
+
+/* Thin animated bar at the top of the page while the portal is talking to the database */
+export function TopLoader({ onPending }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let t = null;
+    const off = onPending((n) => {
+      clearTimeout(t);
+      if (n > 0) t = setTimeout(() => setOn(true), 120);
+      else t = setTimeout(() => setOn(false), 200);
+    });
+    return () => { clearTimeout(t); off(); };
+  }, [onPending]);
+  return <div className={'top-loader' + (on ? ' on' : '')} aria-hidden="true"><span /></div>;
+}

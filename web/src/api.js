@@ -16,8 +16,18 @@ export const clearToken = () => store.del(TOKEN_KEY);
 
 export class SessionExpired extends Error {}
 
+// Requests in flight, for the loading bar at the top of the page
+let pending = 0;
+const listeners = new Set();
+export const onPending = (fn) => { listeners.add(fn); fn(pending); return () => listeners.delete(fn); };
+const bump = (d) => { pending = Math.max(0, pending + d); listeners.forEach((fn) => fn(pending)); };
+
 /** Calls the Apps Script API. text/plain avoids the CORS preflight Apps Script can't answer. */
 export async function call(action, payload = {}) {
+  bump(1);
+  try { return await callInner(action, payload); } finally { bump(-1); }
+}
+async function callInner(action, payload) {
   const body = { action, payload, token: getToken() };
   let res;
   if (DEMO) {

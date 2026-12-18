@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Picture, resolveImage, uploadPicture } from './News.jsx';
 import { clearToolCache } from './ToolsMore.jsx';
+import { Loader } from './ui.jsx';
 
 export const BRANDS = [['karofi', 'Karofi'], ['livotec', 'Livotec']];
 export const thisMonth = (offset = 0) => {
@@ -92,7 +93,7 @@ export default function Promotions({ api, user, go }) {
   const copy = async (text, what) => setToast((await copyText(text)) ? what + ' copied' : 'Could not copy');
 
   if (error) return <div className="error">{error}</div>;
-  if (!data) return <div className="muted">Loading promotions…</div>;
+  if (!data) return <Loader label="Loading promotions" />;
   return (
     <div className="tt-col">
       <div className="pr-top">

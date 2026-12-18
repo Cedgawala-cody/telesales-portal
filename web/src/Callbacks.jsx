@@ -2,7 +2,7 @@
 // Suggestions to schedule come from Filter Leads (latest status Callback), open Odoo quotations
 // and new Facebook leads; results are logged here in one click.
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon } from './ui.jsx';
+import { SectionTitle, Icon, Loader } from './ui.jsx';
 import { todayStr, addDays, samePerson, peso } from './Report.jsx';
 import { dueLabel } from './MyDay.jsx';
 
@@ -152,7 +152,7 @@ export default function Callbacks({ schema, api }) {
 
       <div className="cbq-grid">
         <div className="card pad cbq-list">
-          {!cbs && <p className="muted">Loading…</p>}
+          {!cbs && <Loader small label="Loading callbacks" />}
           {tab !== 'suggest' && shown.map((c) => {
             const late = c.Status !== 'Done' && c.Due && String(c.Due) < now;
             return (
@@ -172,7 +172,7 @@ export default function Callbacks({ schema, api }) {
           ))}
           {cbs && tab !== 'suggest' && !shown.length && <p className="muted">{tab === 'today' ? 'No callbacks due today.' : 'Nothing here.'}{who && suggestions.length ? ' See "To schedule" for ' + suggestions.length + ' leads waiting for a callback time.' : ''}</p>}
           {tab === 'suggest' && extra && !suggestions.length && <p className="muted">Everything is scheduled.</p>}
-          {tab === 'suggest' && !extra && <p className="muted">Loading suggestions…</p>}
+          {tab === 'suggest' && !extra && <Loader small label="Finding suggestions" />}
         </div>
 
         <div className="card pad cbq-detail">

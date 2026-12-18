@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { call, getToken, clearToken, SessionExpired } from './api.js';
+import { call, getToken, clearToken, SessionExpired, onPending } from './api.js';
+import { Loader, TopLoader } from './ui.jsx';
 import Home from './Home.jsx';
 import Portal from './Portal.jsx';
 
@@ -31,7 +32,12 @@ export default function App() {
 
   const onExpired = (msg) => { clearToken(); setSchema(null); setNotice(msg); };
 
-  if (booting) return <div className="boot"><div className="spinner" /></div>;
-  if (!schema) return <Home onLogin={() => { setNotice(''); setBooting(true); loadSchema(); }} notice={notice} />;
-  return <Portal schema={schema} onLogout={logout} onExpired={onExpired} refreshSchema={loadSchema} />;
+  return (
+    <>
+      <TopLoader onPending={onPending} />
+      {booting ? <div className="boot"><Loader full label="Opening your portal" /></div>
+        : !schema ? <div className="screen-in" key="home"><Home onLogin={() => { setNotice(''); setBooting(true); loadSchema(); }} notice={notice} /></div>
+        : <div className="screen-in" key="portal"><Portal schema={schema} onLogout={logout} onExpired={onExpired} refreshSchema={loadSchema} /></div>}
+    </>
+  );
 }

@@ -7,7 +7,7 @@
 // - Remaining uncontacted = Uncontacted + not called yet
 // - Expected revenue = sum of the TOTAL column
 import { useEffect, useMemo, useState } from 'react';
-import { SectionTitle, Icon } from './ui.jsx';
+import { SectionTitle, Icon, Loader } from './ui.jsx';
 
 const num = (v) => Number(String(v || '').replace(/[₱,\s]/g, '')) || 0;
 const pesoC = (v) => '₱' + num(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -82,7 +82,7 @@ export default function FilterLeads({ schema, api }) {
   }, [leads, isAdmin]);
 
   if (error) return <><SectionTitle size="xl">Filter Leads</SectionTitle><div className="error">{error}</div></>;
-  if (!raw) return <><SectionTitle size="xl">Filter Leads</SectionTitle><div className="card pad loading">Reading the FILTER LEADS sheet…</div></>;
+  if (!raw) return <><SectionTitle size="xl">Filter Leads</SectionTitle><div className="card pad"><Loader label="Reading the FILTER LEADS sheet" /></div></>;
 
   const view = who ? leads.filter((l) => l.rep === who) : leads;
   const T = {

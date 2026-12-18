@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { promoForQuote } from './Promos.jsx';
+import { Loader } from './ui.jsx';
 
 /* ---------------- Quotation Maker + Customer Information Form ----------------
    Their page code and data (prices, photos, blank forms) live in the portal backend
@@ -71,7 +72,7 @@ export function LegacyTool({ name, api }) {
   }, [doc]);
 
   if (error) return <div className="error">{error}</div>;
-  if (!doc) return <div className="muted">Loading {name === 'quote' ? 'Quotation Maker' : 'Customer Information Form'}… (product photos and forms take a few seconds the first time)</div>;
+  if (!doc) return <Loader label={'Loading ' + (name === 'quote' ? 'Quotation Maker' : 'Customer Information Form') + ' (a few seconds the first time)'} />;
   return <iframe ref={frame} className="tt-legacy" title={name} srcDoc={doc} allow="clipboard-write" />;
 }
 
@@ -151,7 +152,7 @@ export function Spiels({ api, user }) {
         <button className={'tt-tag' + (!tag ? ' on' : '')} onClick={() => setTag('')}>All tags <small>{inBrand.length}</small></button>
         {tags.map(([t, n]) => <button key={t} className={'tt-tag' + (tag === t ? ' on' : '')} onClick={() => setTag(tag === t ? '' : t)}>{t} <small>{n}</small></button>)}
       </div>
-      {!items && <div className="muted">Loading spiels…</div>}
+      {!items && <Loader label="Loading spiels" />}
       {items && <div className="muted small">{shown.length} of {items.length} spiels</div>}
       <div className="tt-spiels">
         {shown.map((s) => {
@@ -338,7 +339,7 @@ export function Images({ api }) {
         <button className={'tt-tag' + (!tag ? ' on' : '')} onClick={() => setTag('')}>All tags <small>{inBrand.length}</small></button>
         {tags.map(([t, n]) => <button key={t} className={'tt-tag' + (tag === t ? ' on' : '')} onClick={() => setTag(tag === t ? '' : t)}>{t} <small>{n}</small></button>)}
       </div>
-      {!items && <div className="muted">Loading images…</div>}
+      {!items && <Loader label="Loading images" />}
       <div className="tt-images">
         {shown.map((it) => (
           <div key={it.id} className="tt-img">
