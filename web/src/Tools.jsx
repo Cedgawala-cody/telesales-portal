@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { LegacyTool, Spiels, Images } from './ToolsMore.jsx';
 
 /* Telesales Tools inside the portal: the card menu plus each tool's page. */
 
@@ -7,13 +8,13 @@ export const TOOL_LIST = [
     text: 'Enter the installation site. It gets the shortest driving distance and computes the surcharge plus installation fee.' },
   { id: 'finder', title: 'Nearest Store Finder', short: 'Store Finder', color: '#2f6fed', icon: 'store', action: 'Find stores',
     text: 'Enter a customer’s location. It recommends the nearest Karofi, Livotec and Wilcon stores by driving distance.' },
-  { id: 'quote', title: 'Quotation Maker', short: 'Quotation', color: '#8b5cf6', icon: 'doc', action: 'Make a quotation', soon: true,
+  { id: 'quote', title: 'Quotation Maker', short: 'Quotation', color: '#8b5cf6', icon: 'doc', action: 'Make a quotation',
     text: 'Build Karofi and Livotec quotations for units, filters, or clients outside Metro Manila. Print or save as PDF.' },
-  { id: 'cif', title: 'Customer Information Form', short: 'CIF', color: '#f97316', icon: 'form', action: 'Fill a form', soon: true,
+  { id: 'cif', title: 'Customer Information Form', short: 'CIF', color: '#f97316', icon: 'form', action: 'Fill a form',
     text: 'Fill in the Karofi or Livotec installation, service or survey form with a location sketch. Download as JPEG or PNG.' },
-  { id: 'spiels', title: 'Spiels', short: 'Spiels', color: '#ec4899', icon: 'chat', action: 'Open spiels', soon: true,
+  { id: 'spiels', title: 'Spiels', short: 'Spiels', color: '#ec4899', icon: 'chat', action: 'Open spiels',
     text: 'Search and copy ready-made customer replies by title, keyword or tag. Add, edit or delete spiels for the whole team.' },
-  { id: 'images', title: 'Images', short: 'Images', color: '#06b6d4', icon: 'image', action: 'Open images', soon: true,
+  { id: 'images', title: 'Images', short: 'Images', color: '#06b6d4', icon: 'image', action: 'Open images',
     text: 'Search and copy product images, price cards and infographics in one click. Add or delete images for the whole team.' },
 ];
 
@@ -311,7 +312,23 @@ function StoreFinder({ api, go }) {
   );
 }
 
+const SUBTITLE = {
+  quote: 'Pick a brand and products; the quotation updates as you go. Print or save it as PDF.',
+  cif: 'Fill the form, sketch the location, then download it as JPEG or PNG.',
+  spiels: 'Shared replies for the whole team. Click Copy, then paste it in the chat.',
+  images: 'Shared image library. Copy an image and paste it straight into the chat.',
+};
+
 export function ToolPage({ tool, api, go }) {
   if (tool === 'finder') return <StoreFinder api={api} go={go} />;
-  return <Surcharge api={api} go={go} />;
+  const t = TOOL_LIST.find((x) => x.id === tool);
+  if (!t || tool === 'surcharge') return <Surcharge api={api} go={go} />;
+  return (
+    <div className="tt-page">
+      <ToolHeader tool={t} go={go} />
+      <p className="tt-sub">{SUBTITLE[tool]}</p>
+      {tool === 'quote' || tool === 'cif' ? <LegacyTool key={tool} name={tool} api={api} />
+        : tool === 'spiels' ? <Spiels api={api} /> : <Images api={api} />}
+    </div>
+  );
 }

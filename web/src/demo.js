@@ -147,6 +147,20 @@ function run(action, p, token) {
       save(db); localStorage.setItem('tsp_demo_fb', now());
       return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
     }
+    case 'toolPage': throw new Error('The Quotation Maker and Customer Information Form load from the live backend (not in demo mode).');
+    case 'spiels': return { items: db.__spiels || (db.__spiels = [
+      { id: 'introlikehow', title: 'IntroLikeHow', brand: 'Karofi', tags: ['Greeting'], mostUsed: true, body: 'Hello! Thank you for reaching out to Karofi. May I know how I can assist you?' },
+      { id: 'warranty', title: 'Warranty', brand: 'Karofi', tags: ['Warranty'], mostUsed: false, body: '2-year warranty for electrical parts\n1-year warranty for non-electrical parts', note: 'Wording differs from the quotation terms.' },
+      { id: 'heater', title: 'Heater intro', brand: 'Livotec', tags: ['Product info'], mostUsed: false, body: 'The Livotec Flextemp keeps your shower at a steady temperature.' }]) };
+    case 'spielSave': { const it = { ...p.spiel, id: p.spiel.id || 'd' + Date.now(), updated: Date.now() }; db.__spiels = [it, ...(db.__spiels || []).filter((x) => x.id !== it.id)]; return { item: it }; }
+    case 'spielDelete': db.__spiels = (db.__spiels || []).filter((x) => x.id !== p.id); return { ver: 1 };
+    case 'images': return { items: db.__images || (db.__images = [
+      { id: 'i1', title: 'December promo card', brand: 'Karofi', tags: ['Promo'], thumb: '', updated: 2 },
+      { id: 'i2', title: 'Flextemp 10 Sense', brand: 'Livotec', tags: ['Product'], thumb: '', updated: 1 }]) };
+    case 'imageData': throw new Error('Images load from the live backend (not in demo mode).');
+    case 'imageAdd': throw new Error('Uploading works on the live site only.');
+    case 'imageUpdate': { const it = (db.__images || []).find((x) => x.id === p.id); Object.assign(it, p.meta); return { item: it }; }
+    case 'imageDelete': db.__images = (db.__images || []).filter((x) => x.id !== p.id); return { ver: 1 };
     case 'toolRoutes': {
       if (!p.destination) throw new Error('Enter both locations.');
       return { from: p.origin, to: p.destination, routes: [{ km: 42.6, sec: 3480, via: 'EDSA and C-5' }, { km: 45.1, sec: 2940, via: 'Skyway Stage 3' }, { km: 47.9, sec: 4320, via: 'Commonwealth Ave' }] };

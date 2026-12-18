@@ -117,26 +117,39 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
     } catch (err) { setCallsMsg({ err: true, text: err.message }); }
   };
 
+  const visibleTables = tables.filter((t) => !t.hidden);
+  const navTables = {
+    team: visibleTables.filter((t) => t.name === 'News'),
+    admin: visibleTables.filter((t) => t.name !== 'News'),
+  };
+  const tableButton = (t) => (
+    <button key={t.name} className={page === t.name ? 'active' : ''} onClick={() => nav(t.name)}>
+      <Icon name={iconFor(t.name)} />{t.ownerField && user.role !== 'admin' ? 'My ' + t.label : t.label}
+    </button>
+  );
+
   return (
     <div className="portal">
       <aside className={'sidebar' + (menuOpen ? ' open' : '')}>
         <BrandLogos compact />
         <nav>
+          <div className="nav-group first">My work</div>
           <button className={page === 'dashboard' || !page ? 'active' : ''} onClick={() => nav('dashboard')}><Icon name="home" />My Day</button>
           <button className={page === 'callbacks' ? 'active' : ''} onClick={() => nav('callbacks')}><Icon name="phone" />Callbacks</button>
+          <button className={page === 'filterleads' ? 'active' : ''} onClick={() => nav('filterleads')}><Icon name="users" />Filter Leads</button>
+          <div className="nav-group">Reports</div>
           {tables.some((t) => t.name === 'Sales') && (
             <button className={page === 'report' ? 'active' : ''} onClick={() => nav('report')}><Icon name="chart" />Sales Report</button>
           )}
-          <button className={page === 'filterleads' ? 'active' : ''} onClick={() => nav('filterleads')}><Icon name="users" />Filter Leads</button>
           <button className={page === 'leadsintake' ? 'active' : ''} onClick={() => nav('leadsintake')}><Icon name="chart" />Leads Intake</button>
-          {tables.filter((t) => !t.hidden).map((t) => (
-            <button key={t.name} className={page === t.name ? 'active' : ''} onClick={() => nav(t.name)}>
-              <Icon name={iconFor(t.name)} />{t.ownerField && user.role !== 'admin' ? 'My ' + t.label : t.label}
-            </button>
-          ))}
-          <button className={page === 'pin' ? 'active' : ''} onClick={() => nav('pin')}><Icon name="key" />Change PIN</button>
           <div className="nav-group">Tools</div>
           <button className={toolsOpen || String(page).startsWith('tools-') ? 'active' : ''} onClick={() => { setToolsOpen(true); setMenuOpen(false); }}><Icon name="grid" />Telesales Tools</button>
+          {navTables.team.length > 0 && <div className="nav-group">Team</div>}
+          {navTables.team.map(tableButton)}
+          {navTables.admin.length > 0 && <div className="nav-group">Admin</div>}
+          {navTables.admin.map(tableButton)}
+          <div className="nav-group">Account</div>
+          <button className={page === 'pin' ? 'active' : ''} onClick={() => nav('pin')}><Icon name="key" />Change PIN</button>
         </nav>
         <div className="me">
           <span className="avatar">{initials(user.name)}</span>
