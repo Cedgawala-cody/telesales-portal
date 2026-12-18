@@ -85,7 +85,11 @@ export function NewsReader({ item, list, onClose, onPick, onEdit }) {
     <div className="tt-overlay nr-overlay" onClick={onClose}>
       <div className="tt-panel nr-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={item.Title}>
         <button className="tt-close nr-close" onClick={onClose} aria-label="Close">✕</button>
-        {item['Image URL'] && <div className="nr-hero"><Picture src={item['Image URL']} alt={item.Title} fallback={null} /></div>}
+        <div className={'nr-hero' + (item['Image URL'] ? '' : ' plain')}>
+          {item['Image URL']
+            ? <Picture src={item['Image URL']} alt={item.Title} fallback={<NewsBanner item={{ ...item, 'Image URL': '' }} />} />
+            : <NewsBanner item={item} />}
+        </div>
         <div className="nr-body">
           <span className="nr-kicker">NEWS</span>
           <h2>{item.Title}</h2>

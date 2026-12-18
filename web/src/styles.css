@@ -711,3 +711,6 @@ td.up { color: #8fe3b4; } td.down { color: #ff9a9a; }
 .pr-table.edit input { width: 100%; min-width: 110px; box-sizing: border-box; height: 34px; border-radius: 8px; border: 1px solid #1c2f4d; background: #08111f; color: #fff; padding: 0 8px; font: inherit; font-size: 13.5px; }
 .pr-table.edit input.pct { min-width: 64px; width: 74px; text-align: right; }
 .pr-table.edit td:first-child { white-space: nowrap; }
+.nr-hero .news-banner { width: 100%; aspect-ratio: 16 / 6; border: 0; border-radius: 0; }
+.nr-hero .pic-loading { min-height: 280px; }
+.nr-hero.plain .banner-fallback span { font-size: clamp(28px, 4vw, 54px); }
