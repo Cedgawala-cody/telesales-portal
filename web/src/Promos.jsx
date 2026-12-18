@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Picture, resolveImage, uploadPicture } from './News.jsx';
 import { clearToolCache } from './ToolsMore.jsx';
+import { FIELDS, parsePromoPaste } from './promoPaste.js';
 import { Loader, Spin } from './ui.jsx';
 
 export const BRANDS = [['karofi', 'Karofi'], ['livotec', 'Livotec']];
@@ -195,6 +196,7 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
     return { month: startNew ? thisMonth() : base.month, doubleLabel: base.doubleLabel || 'Double Day', validUntil: startNew ? '' : base.validUntil || '', banner, products };
   });
   const [brand, setBrand] = useState(startBrand);
+  const [pasting, setPasting] = useState(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const fileRef = useRef(null);
@@ -212,6 +214,23 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
       setF((x) => ({ ...x, banner: { ...x.banner, [brand]: { ...x.banner[brand], images: [...x.banner[brand].images, ...refs] } } }));
     } catch (e) { setErr(e.message); }
     setBusy('');
+  };
+  const applyPaste = ({ rows, replace, doubleLabel }) => {
+    setF((x) => {
+      const products = { ...x.products };
+      const brands = [...new Set(rows.map((r) => r.brand))];
+      brands.forEach((b) => {
+        const o = { ...products[b] };
+        if (replace) Object.keys(o).forEach((n) => { o[n] = { normal: '', double: '', cc: '', hc: '', gwp: '', note: '' }; });
+        rows.filter((r) => r.brand === b).forEach((r) => {
+          o[r.product] = { normal: r.normal == null ? '' : String(r.normal), double: r.double == null ? '' : String(r.double), cc: r.cc || '', hc: r.hc || '', gwp: r.gwp || '', note: r.note || '' };
+        });
+        products[b] = o;
+      });
+      return { ...x, products, doubleLabel: doubleLabel || x.doubleLabel };
+    });
+    if (rows.length && !rows.some((r) => r.brand === brand)) setBrand(rows[0].brand);
+    setPasting(false);
   };
   const addProduct = () => {
     const n = window.prompt('Product name (as it appears in the Quotation Maker):');
@@ -277,6 +296,7 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
           <b style={{ fontSize: 15 }}>Discounts per product</b>
           <span className="muted small">Type % off. Leave blank if the product isn’t on promo.</span>
           <span style={{ marginLeft: 'auto' }} />
+          <button className="tt-btn small" style={{ background: '#16a34a' }} onClick={() => setPasting(true)}>Paste from Excel</button>
           <button className="tt-btn ghost small" onClick={addProduct}>+ Product</button>
           <button className="tt-btn ghost small" onClick={clearBrand}>Clear all</button>
         </div>
@@ -298,12 +318,101 @@ function PromoEditor({ api, data, startBrand, onClose, onSaved }) {
             </tbody>
           </table>
         </div>
+        {pasting && <PasteExcel products={data.products} brand={brand} doubleLabel={f.doubleLabel} onClose={() => setPasting(false)} onApply={applyPaste} />}
         {err && <div className="error">{err}</div>}
         <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
           <button className="tt-btn ghost" onClick={onClose}>Cancel</button>
           <button className="tt-btn" onClick={trySave} disabled={!!busy}>{busy === 'save' ? <><Spin />Posting…</> : 'Post promo for everyone'}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------------- paste a promo table from Excel ---------------- */
+function PasteExcel({ products, brand, doubleLabel, onClose, onApply }) {
+  const [text, setText] = useState('');
+  const [mapOv, setMapOv] = useState(null);
+  const [fix, setFix] = useState({}); // row index → "brand|product" or "skip" or "new"
+  const [replace, setReplace] = useState(true);
+  const parsed = useMemo(() => (text.trim() ? parsePromoPaste(text, products, brand, mapOv) : null), [text, products, brand, mapOv]);
+  const choices = [];
+  BRANDS.forEach(([b, label]) => (products[b] || []).forEach((p) => choices.push({ v: b + '|' + p.name, label: label + ' · ' + p.name })));
+  const rowsOut = (parsed ? parsed.rows : []).map((r, i) => {
+    const c = fix[i];
+    if (c === 'skip') return null;
+    if (c === 'new') return { ...r, product: r.src };
+    if (c) { const [b, n] = c.split('|'); return { ...r, brand: b, product: n }; }
+    return r.product ? r : null;
+  });
+  const ready = rowsOut.filter(Boolean);
+  const unmatched = parsed ? parsed.rows.filter((r, i) => !r.product && !fix[i]).length : 0;
+  const dh = parsed && parsed.doubleHeader;
+  const newDouble = dh && !/^double/i.test(dh) && dh.replace(/\s*%|\s*\(.*\)/g, '').trim() !== doubleLabel ? dh.replace(/\s*%|\s*\(.*\)/g, '').trim() : '';
+  const pctTxt = (v) => (v == null ? '—' : v + '%');
+
+  return (
+    <div className="px-panel">
+      <div className="tt-row">
+        <b style={{ fontSize: 16 }}>Paste promo from Excel</b>
+        <span className="muted small">In Excel, select the promo table (include the header row), press Ctrl+C, then click below and press Ctrl+V.</span>
+        <button className="tt-btn ghost small" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
+      </div>
+      {!parsed && (
+        <textarea className="px-input" autoFocus placeholder="Click here and press Ctrl+V" value={text}
+          onChange={(e) => { setText(e.target.value); setMapOv(null); setFix({}); }} />
+      )}
+      {parsed && (
+        <>
+          <div className="px-map">
+            <span className="muted small">Columns found{parsed.headers.length ? '' : ' (no header row, so they were guessed in order)'}:</span>
+            {parsed.map.map((m, i) => (
+              <label key={i} className="px-col">
+                <small title={parsed.headers[i] || ''}>{parsed.headers[i] || 'Column ' + (i + 1)}</small>
+                <select value={m} onChange={(e) => { const nm = parsed.map.slice(); nm[i] = e.target.value; setMapOv(nm); }}>
+                  {FIELDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="pr-edit-wrap" style={{ maxHeight: '34vh' }}>
+            <table className="pr-table">
+              <thead><tr><th>From Excel</th><th>Matches product</th><th>Normal</th><th>Double</th><th>Card</th><th>Home Credit</th><th>Free gift</th><th>Note</th></tr></thead>
+              <tbody>
+                {parsed.rows.map((r, i) => {
+                  const cur = fix[i] || (r.product ? r.brand + '|' + r.product : '');
+                  return (
+                    <tr key={i} className={!cur ? 'px-miss' : fix[i] === 'skip' ? 'px-skip' : ''}>
+                      <td>{r.src}</td>
+                      <td>
+                        <select className="px-sel" value={cur} onChange={(e) => setFix({ ...fix, [i]: e.target.value })}>
+                          {!cur && <option value="">— Not found, pick one —</option>}
+                          {choices.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
+                          <option value="new">Add as new product “{r.src}”</option>
+                          <option value="skip">Skip this row</option>
+                        </select>
+                      </td>
+                      <td className="num">{pctTxt(r.normal)}</td>
+                      <td className="num">{pctTxt(r.double)}</td>
+                      <td>{r.cc || '—'}</td><td>{r.hc || '—'}</td><td>{r.gwp || '—'}</td><td>{r.note || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {!parsed.rows.length && <div className="pr-warn">No promo rows found. Check that the Product column is set correctly above.</div>}
+          {unmatched > 0 && <div className="pr-warn">{unmatched} row{unmatched === 1 ? '' : 's'} didn’t match a product. Pick the right product, add it as new, or skip it.</div>}
+          <label className="tt-check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />Clear the old discounts first, so only what’s pasted is on promo</label>
+          {newDouble && <div className="muted small">The double day will be renamed “{newDouble}” (from your Excel header).</div>}
+          <div className="tt-row" style={{ justifyContent: 'flex-end' }}>
+            <button className="tt-btn ghost" onClick={() => { setText(''); setMapOv(null); setFix({}); }}>Paste again</button>
+            <button className="tt-btn" style={{ background: '#16a34a' }} disabled={!ready.length} onClick={() => onApply({ rows: ready, replace, doubleLabel: newDouble })}>
+              Fill {ready.length} product{ready.length === 1 ? '' : 's'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

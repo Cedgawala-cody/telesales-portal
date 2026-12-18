@@ -827,3 +827,16 @@ button .spin:only-child { margin-right: 0; }
 .bt-name { color: #e6eaf0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-rows small { grid-column: 1 / -1; color: #8fa3bf; font-size: 11.5px; }
 .bt-more { color: #8fa3bf; }
+/* paste promo from Excel */
+.px-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid #1f5135; background: linear-gradient(135deg, rgba(22, 163, 74, .12), #0b1424 60%); animation: fadeUp .3s var(--ease) backwards; }
+.px-input { min-height: 130px; border-radius: 12px; border: 2px dashed #2f6b48; background: #08111f; color: #fff; padding: 14px; font: inherit; font-size: 14px; resize: vertical; }
+.px-input:focus { outline: none; border-color: #22c55e; }
+.px-map { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.px-map > span { width: 100%; }
+.px-col { display: flex; flex-direction: column; gap: 3px; min-width: 110px; }
+.px-col small { color: #8fa3bf; font-size: 11.5px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-col select, .px-sel { height: 32px; border-radius: 8px; border: 1px solid #1c2f4d; background: #08111f; color: #fff; padding: 0 8px; font: inherit; font-size: 13px; }
+.px-sel { width: 100%; min-width: 200px; }
+.pr-table tr.px-miss td { background: rgba(245, 158, 11, .08); }
+.pr-table tr.px-miss .px-sel { border-color: #f59e0b; }
+.pr-table tr.px-skip td { opacity: .45; }
