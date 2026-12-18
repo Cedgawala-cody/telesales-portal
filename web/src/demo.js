@@ -147,6 +147,17 @@ function run(action, p, token) {
       save(db); localStorage.setItem('tsp_demo_fb', now());
       return { count: p.rows.length, from: '2026-09-01', lastSync: now() };
     }
+    case 'toolRoutes': {
+      if (!p.destination) throw new Error('Enter both locations.');
+      return { from: p.origin, to: p.destination, routes: [{ km: 42.6, sec: 3480, via: 'EDSA and C-5' }, { km: 45.1, sec: 2940, via: 'Skyway Stage 3' }, { km: 47.9, sec: 4320, via: 'Commonwealth Ave' }] };
+    }
+    case 'toolStores': {
+      const mk = (brand, name, type, address, km, min) => ({ brand, name, type, address, q: name, lat: 14.62 + km / 200, lng: 121.05, straightKm: km * 0.8, km, sec: min * 60 });
+      return { customer: { text: p.location, address: p.location + ' (demo)', lat: 14.62, lng: 121.05 }, unpinned: [], brands: {
+        Karofi: [mk('Karofi', 'Farmers Mall', 'Kiosk', 'Araneta City, Cubao, Quezon City', 3.4, 14), mk('Karofi', 'SM Araneta Cubao', 'Kiosk', 'Cubao, Quezon City', 3.6, 15)],
+        Livotec: [mk('Livotec', 'Ali Mall', 'Kiosk', 'P. Tuazon Blvd, Quezon City', 3.1, 12)],
+        Wilcon: [mk('Wilcon', 'Wilcon Quezon Ave', '', '24 Quezon Ave, Quezon City', 5.8, 21)] } };
+    }
     case 'callbackResult': {
       const cur = (db.Callbacks || []).find((r) => r.ID === p.id);
       if (!cur) throw new Error('Callback not found');

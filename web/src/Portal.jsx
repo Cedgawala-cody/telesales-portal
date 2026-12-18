@@ -8,6 +8,7 @@ import FilterLeads from './FilterLeads.jsx';
 import LeadsIntake from './LeadsIntake.jsx';
 import MyDay from './MyDay.jsx';
 import Callbacks from './Callbacks.jsx';
+import { ToolsMenu, ToolPage } from './Tools.jsx';
 
 const ODOO_ORIGIN = 'https://g.karofi.com';
 const PANCAKE_ORIGIN = 'https://pancake.ph';
@@ -66,6 +67,7 @@ function useHashPage() {
 export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
   const [page, go] = useHashPage();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const { user, tables } = schema;
   const table = tables.find((t) => t.name === page);
 
@@ -133,10 +135,8 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
             </button>
           ))}
           <button className={page === 'pin' ? 'active' : ''} onClick={() => nav('pin')}><Icon name="key" />Change PIN</button>
-          <div className="nav-group">Telesales Tools</div>
-          {TOOLS.map(([id, label, icon]) => (
-            <button key={id} className={page === 'tools-' + id ? 'active' : ''} onClick={() => nav('tools-' + id)}><Icon name={icon} />{label}</button>
-          ))}
+          <div className="nav-group">Tools</div>
+          <button className={toolsOpen || String(page).startsWith('tools-') ? 'active' : ''} onClick={() => { setToolsOpen(true); setMenuOpen(false); }}><Icon name="grid" />Telesales Tools</button>
         </nav>
         <div className="me">
           <span className="avatar">{initials(user.name)}</span>
@@ -155,7 +155,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           </div>
         )}
         {callsMsg && <div className={callsMsg.err ? 'error' : 'success'}>{callsMsg.text}</div>}
-        {String(page).startsWith('tools-') ? <ToolsFrame tool={String(page).slice(6)} />
+        {String(page).startsWith('tools-') ? <ToolPage tool={String(page).slice(6)} api={api} go={go} />
           : page === 'pin' ? <ChangePin api={api} />
           : page === 'report' ? <Report key={reportKey} schema={schema} api={api} go={go} />
           : page === 'filterleads' ? <FilterLeads schema={schema} api={api} />
@@ -164,6 +164,7 @@ export default function Portal({ schema, onLogout, onExpired, refreshSchema }) {
           : table ? <TablePage key={table.name} table={table} schema={schema} api={api} refreshSchema={refreshSchema} odooImport={table.name === 'Sales' ? odooImport : null} />
           : <MyDay schema={schema} api={api} go={go} />}
       </main>
+      {toolsOpen && <ToolsMenu onClose={() => setToolsOpen(false)} onPick={(id) => { setToolsOpen(false); nav('tools-' + id); }} />}
     </div>
   );
 }
@@ -477,31 +478,6 @@ function RecordModal({ table, schema, api, row, onClose, onSaved }) {
           <button className="btn-red small" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
-    </div>
-  );
-}
-
-/* ---------------- Telesales Tools (the Apps Script app, shown inside the portal) ---------------- */
-const TOOLS_URL = 'https://script.google.com/macros/s/AKfycbykYliHOwoJT1OP9Y2hCpPDQGdm94tVQUl-TtSTL2lf8AlYyWoMKy8RoEZQKvxPaOsMdg/exec';
-const TOOLS = [
-  ['home', 'Tools Home', 'home'], ['surcharge', 'Surcharge Calculator', 'pin'], ['finder', 'Store Finder', 'store'],
-  ['quote', 'Quotation Maker', 'doc'], ['cif', 'Customer Info Form', 'form'], ['spiels', 'Spiels', 'chat'],
-  ['images', 'Images', 'image'], ['promos', 'Promos', 'tag'],
-];
-
-function ToolsFrame({ tool }) {
-  const known = TOOLS.find((t) => t[0] === tool) || TOOLS[0];
-  const src = TOOLS_URL + '?page=' + known[0] + '&embed=1';
-  const [loading, setLoading] = useState(true);
-  useEffect(() => { setLoading(true); }, [src]);
-  return (
-    <div className="tools-wrap">
-      <div className="tools-bar">
-        <b>{known[1]}</b>
-        {loading && <span className="muted small">Loading…</span>}
-        <a className="btn-ghost small" href={TOOLS_URL + '?page=' + known[0]} target="_blank" rel="noreferrer">Open in new tab</a>
-      </div>
-      <iframe key={src} className="tools-frame" src={src} title={'Telesales Tools · ' + known[1]} onLoad={() => setLoading(false)} allow="clipboard-write; geolocation" />
     </div>
   );
 }
